@@ -22,6 +22,7 @@ class PlaylistTile extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
+    final c = context.aero;
     final n = playlist.songIds.length;
 
     return Padding(
@@ -39,13 +40,10 @@ class PlaylistTile extends StatelessWidget {
                 height: 46,
                 decoration: BoxDecoration(
                   borderRadius: BorderRadius.circular(14),
-                  color: const Color(0x99FFFFFF),
-                  border: Border.all(color: AppColors.border),
+                  color: c.placeholder,
+                  border: Border.all(color: c.border),
                 ),
-                child: const Icon(
-                  Icons.queue_music,
-                  color: AppColors.textSecondary,
-                ),
+                child: Icon(Icons.queue_music, color: c.textSecondary),
               ),
             const SizedBox(width: 12),
             Expanded(
@@ -56,25 +54,22 @@ class PlaylistTile extends StatelessWidget {
                     playlist.name,
                     maxLines: 1,
                     overflow: TextOverflow.ellipsis,
-                    style: const TextStyle(
+                    style: TextStyle(
                       fontSize: 15,
                       fontWeight: FontWeight.w600,
-                      color: AppColors.textPrimary,
+                      color: c.textPrimary,
                     ),
                   ),
                   const SizedBox(height: 2),
                   Text(
                     '$n ${n == 1 ? 'canción' : 'canciones'}',
-                    style: const TextStyle(
-                      fontSize: 12.5,
-                      color: AppColors.textSecondary,
-                    ),
+                    style: TextStyle(fontSize: 12.5, color: c.textSecondary),
                   ),
                 ],
               ),
             ),
             PopupMenuButton<String>(
-              icon: const Icon(Icons.more_vert, color: AppColors.textSecondary),
+              icon: Icon(Icons.more_vert, color: c.textSecondary),
               onSelected: (value) {
                 if (value == 'rename') {
                   onRename();

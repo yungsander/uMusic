@@ -16,7 +16,7 @@ Future<void> showSongOptions(BuildContext context, SongModel song) {
     context: context,
     backgroundColor: Colors.transparent,
     elevation: 0,
-    builder: (_) => _SheetFrame(
+    builder: (_) => GlassSheetFrame(
       child: _SongOptions(song: song, parentContext: context),
     ),
   );
@@ -29,7 +29,7 @@ Future<void> showPlaylistPicker(BuildContext context, SongModel song) {
     backgroundColor: Colors.transparent,
     elevation: 0,
     isScrollControlled: true,
-    builder: (_) => _SheetFrame(
+    builder: (_) => GlassSheetFrame(
       child: _PlaylistPicker(song: song, parentContext: context),
     ),
   );
@@ -45,26 +45,6 @@ void _toast(BuildContext context, String text) {
         duration: const Duration(seconds: 2),
       ),
     );
-}
-
-class _SheetFrame extends StatelessWidget {
-  final Widget child;
-  const _SheetFrame({required this.child});
-
-  @override
-  Widget build(BuildContext context) {
-    return SafeArea(
-      child: Padding(
-        padding: const EdgeInsets.fromLTRB(12, 0, 12, 12),
-        child: GlassCard(
-          blur: false,
-          radius: 28,
-          padding: const EdgeInsets.symmetric(vertical: 8),
-          child: Material(type: MaterialType.transparency, child: child),
-        ),
-      ),
-    );
-  }
 }
 
 class _SongOptions extends StatelessWidget {
@@ -169,6 +149,7 @@ class _PlaylistPicker extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
+    final c = context.aero;
     final provider = context.watch<PlaylistsProvider>();
     final maxHeight = MediaQuery.of(context).size.height * 0.55;
 
@@ -195,7 +176,7 @@ class _PlaylistPicker extends StatelessWidget {
               title: Text(p.name, maxLines: 1, overflow: TextOverflow.ellipsis),
               subtitle: Text('${p.songIds.length} canciones'),
               trailing: p.songIds.contains(song.id)
-                  ? const Icon(Icons.check, color: AppColors.primary)
+                  ? Icon(Icons.check, color: c.primary)
                   : null,
               onTap: () {
                 final added = provider.addToPlaylist(p.id, song.id);

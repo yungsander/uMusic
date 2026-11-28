@@ -15,6 +15,7 @@ class PlaylistScreen extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
+    final c = context.aero;
     final collections = context.watch<PlaylistsProvider>();
     final playlist = collections.byId(playlistId);
 
@@ -39,17 +40,14 @@ class PlaylistScreen extends StatelessWidget {
         ),
       ),
       body: songs.isEmpty
-          ? const Center(
+          ? Center(
               child: Padding(
-                padding: EdgeInsets.all(24),
+                padding: const EdgeInsets.all(24),
                 child: Text(
                   'Esta playlist está vacía.\n'
                   'Mantén presionada una canción y elige «Agregar a una playlist».',
                   textAlign: TextAlign.center,
-                  style: TextStyle(
-                    fontSize: 15,
-                    color: AppColors.textSecondary,
-                  ),
+                  style: TextStyle(fontSize: 15, color: c.textSecondary),
                 ),
               ),
             )
@@ -112,9 +110,9 @@ class PlaylistScreen extends StatelessWidget {
                             color: const Color(0x40E53935),
                             borderRadius: BorderRadius.circular(22),
                           ),
-                          child: const Icon(
+                          child: Icon(
                             Icons.delete_outline,
-                            color: AppColors.textPrimary,
+                            color: c.textPrimary,
                           ),
                         ),
                         child: SongTile(
@@ -123,12 +121,12 @@ class PlaylistScreen extends StatelessWidget {
                           onTap: () => player.playQueue(songs, i),
                           trailing: ReorderableDragStartListener(
                             index: i,
-                            child: const SizedBox(
+                            child: SizedBox(
                               width: 36,
                               height: 36,
                               child: Icon(
                                 Icons.drag_handle,
-                                color: AppColors.textSecondary,
+                                color: c.textSecondary,
                               ),
                             ),
                           ),

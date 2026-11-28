@@ -94,7 +94,7 @@ class SongTile extends StatelessWidget {
               _format(song.duration),
               style: TextStyle(fontSize: 12.5, color: c.textSecondary),
             ),
-            if (trailing != null) trailing!,
+            ?trailing,
           ],
         ),
       ),

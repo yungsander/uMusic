@@ -59,7 +59,7 @@ class _SearchFieldState extends State<SearchField> {
           prefixIcon: Icon(Icons.search, color: c.textSecondary),
           suffixIcon: ValueListenableBuilder<TextEditingValue>(
             valueListenable: _controller,
-            builder: (_, value, __) {
+            builder: (_, value, _) {
               if (value.text.isEmpty) return const SizedBox.shrink();
               return IconButton(
                 icon: Icon(Icons.close, color: c.textSecondary),

@@ -9,13 +9,13 @@ import '../../collections/screens/playlist_screen.dart';
 import '../../collections/widgets/name_dialog.dart';
 import '../../collections/widgets/playlist_tile.dart';
 import '../../player/providers/player_provider.dart';
-import '../../settings/theme_sheet.dart';
 import '../providers/library_provider.dart';
 import '../widgets/category_chips.dart';
 import '../widgets/group_tile.dart';
 import '../widgets/search_field.dart';
 import '../widgets/song_tile.dart';
 import 'group_screen.dart';
+import '../../../features/settings/theme_toggle_button.dart';
 
 class LibraryScreen extends StatefulWidget {
   const LibraryScreen({super.key});
@@ -38,7 +38,6 @@ class _LibraryScreenState extends State<LibraryScreen> {
 
   @override
   Widget build(BuildContext context) {
-    final c = context.aero;
     final lib = context.watch<LibraryProvider>();
     final currentId =
         context.select<PlayerProvider, int?>((p) => p.current?.id);
@@ -49,15 +48,7 @@ class _LibraryScreenState extends State<LibraryScreen> {
           'Mi música',
           style: TextStyle(fontWeight: FontWeight.w600),
         ),
-        actions: [
-          IconButton(
-            tooltip: 'Apariencia',
-            icon: Icon(
-              c.isDark ? Icons.dark_mode_outlined : Icons.light_mode_outlined,
-            ),
-            onPressed: () => showThemeSheet(context),
-          ),
-        ],
+        actions: const [ThemeToggleButton()],
       ),
       body: Column(
         children: [

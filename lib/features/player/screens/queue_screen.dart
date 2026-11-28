@@ -37,6 +37,7 @@ class _QueueScreenState extends State<QueueScreen> {
 
   @override
   Widget build(BuildContext context) {
+    final c = context.aero;
     final player = context.watch<PlayerProvider>();
     final queue = player.queue;
     final currentId = player.current?.id;
@@ -53,10 +54,7 @@ class _QueueScreenState extends State<QueueScreen> {
             ),
             Text(
               '${queue.length} canciones',
-              style: const TextStyle(
-                fontSize: 12,
-                color: AppColors.textSecondary,
-              ),
+              style: TextStyle(fontSize: 12, color: c.textSecondary),
             ),
           ],
         ),
@@ -107,6 +105,8 @@ class _QueueTile extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
+    final c = context.aero;
+
     final tile = GlassTile(
       onTap: onTap,
       highlighted: isCurrent,
@@ -126,8 +126,7 @@ class _QueueTile extends StatelessWidget {
                   style: TextStyle(
                     fontSize: 15,
                     fontWeight: FontWeight.w600,
-                    color:
-                        isCurrent ? AppColors.primary : AppColors.textPrimary,
+                    color: isCurrent ? c.primary : c.textPrimary,
                   ),
                 ),
                 const SizedBox(height: 2),
@@ -135,26 +134,23 @@ class _QueueTile extends StatelessWidget {
                   song.artistName,
                   maxLines: 1,
                   overflow: TextOverflow.ellipsis,
-                  style: const TextStyle(
-                    fontSize: 12.5,
-                    color: AppColors.textSecondary,
-                  ),
+                  style: TextStyle(fontSize: 12.5, color: c.textSecondary),
                 ),
               ],
             ),
           ),
           if (isCurrent)
-            const SizedBox(
+            SizedBox(
               width: 40,
               height: 40,
-              child: Icon(Icons.graphic_eq, color: AppColors.primary),
+              child: Icon(Icons.graphic_eq, color: c.primary),
             ),
           ReorderableDragStartListener(
             index: index,
-            child: const SizedBox(
+            child: SizedBox(
               width: 40,
               height: 40,
-              child: Icon(Icons.drag_handle, color: AppColors.textSecondary),
+              child: Icon(Icons.drag_handle, color: c.textSecondary),
             ),
           ),
         ],
@@ -176,10 +172,7 @@ class _QueueTile extends StatelessWidget {
                   color: const Color(0x40E53935),
                   borderRadius: BorderRadius.circular(22),
                 ),
-                child: const Icon(
-                  Icons.delete_outline,
-                  color: AppColors.textPrimary,
-                ),
+                child: Icon(Icons.delete_outline, color: c.textPrimary),
               ),
               child: tile,
             ),
