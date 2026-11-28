@@ -53,6 +53,8 @@ class _Chip extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
+    final c = context.aero;
+
     return GestureDetector(
       onTap: onTap,
       child: AnimatedContainer(
@@ -60,17 +62,15 @@ class _Chip extends StatelessWidget {
         padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 8),
         decoration: BoxDecoration(
           borderRadius: BorderRadius.circular(20),
-          color: selected ? AppColors.primary : const Color(0x99FFFFFF),
-          border: Border.all(
-            color: selected ? AppColors.primary : const Color(0xB3FFFFFF),
-          ),
+          color: selected ? c.primary : c.chipFill,
+          border: Border.all(color: selected ? c.primary : c.glassBorder),
         ),
         child: Text(
           label,
           style: TextStyle(
             fontSize: 13.5,
             fontWeight: FontWeight.w600,
-            color: selected ? Colors.white : AppColors.textPrimary,
+            color: selected ? c.onPrimary : c.textPrimary,
           ),
         ),
       ),

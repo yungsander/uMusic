@@ -78,9 +78,22 @@ class PlaylistScreen extends StatelessWidget {
                   ),
                 ),
                 Expanded(
-                  child: ListView.builder(
+                  child: ReorderableListView.builder(
+                    buildDefaultDragHandles: false,
+                    itemExtent: 76,
                     padding: const EdgeInsets.only(top: 4, bottom: 12),
+                    proxyDecorator: (child, index, animation) => Material(
+                      type: MaterialType.transparency,
+                      child: child,
+                    ),
                     itemCount: songs.length,
+                    onReorder: (oldIndex, newIndex) {
+                      if (newIndex > oldIndex) newIndex -= 1;
+                      final ids = songs.map((s) => s.id).toList();
+                      final moved = ids.removeAt(oldIndex);
+                      ids.insert(newIndex, moved);
+                      collections.reorderPlaylist(playlist.id, ids);
+                    },
                     itemBuilder: (_, i) {
                       final song = songs[i];
                       return Dismissible(
@@ -108,6 +121,17 @@ class PlaylistScreen extends StatelessWidget {
                           song: song,
                           isCurrent: song.id == currentId,
                           onTap: () => player.playQueue(songs, i),
+                          trailing: ReorderableDragStartListener(
+                            index: i,
+                            child: const SizedBox(
+                              width: 36,
+                              height: 36,
+                              child: Icon(
+                                Icons.drag_handle,
+                                color: AppColors.textSecondary,
+                              ),
+                            ),
+                          ),
                         ),
                       );
                     },

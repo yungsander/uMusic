@@ -9,6 +9,7 @@ import '../../collections/screens/playlist_screen.dart';
 import '../../collections/widgets/name_dialog.dart';
 import '../../collections/widgets/playlist_tile.dart';
 import '../../player/providers/player_provider.dart';
+import '../../settings/theme_sheet.dart';
 import '../providers/library_provider.dart';
 import '../widgets/category_chips.dart';
 import '../widgets/group_tile.dart';
@@ -27,13 +28,17 @@ class _LibraryScreenState extends State<LibraryScreen> {
   @override
   void initState() {
     super.initState();
-    WidgetsBinding.instance.addPostFrameCallback((_) {
-      context.read<LibraryProvider>().load();
+    WidgetsBinding.instance.addPostFrameCallback((_) async {
+      final lib = context.read<LibraryProvider>();
+      final player = context.read<PlayerProvider>();
+      await lib.load();
+      await player.restoreSession(lib.songsFor);
     });
   }
 
   @override
   Widget build(BuildContext context) {
+    final c = context.aero;
     final lib = context.watch<LibraryProvider>();
     final currentId =
         context.select<PlayerProvider, int?>((p) => p.current?.id);
@@ -44,6 +49,15 @@ class _LibraryScreenState extends State<LibraryScreen> {
           'Mi música',
           style: TextStyle(fontWeight: FontWeight.w600),
         ),
+        actions: [
+          IconButton(
+            tooltip: 'Apariencia',
+            icon: Icon(
+              c.isDark ? Icons.dark_mode_outlined : Icons.light_mode_outlined,
+            ),
+            onPressed: () => showThemeSheet(context),
+          ),
+        ],
       ),
       body: Column(
         children: [
@@ -70,9 +84,9 @@ class _LibraryScreenState extends State<LibraryScreen> {
           child: Text(
             text,
             textAlign: TextAlign.center,
-            style: const TextStyle(
+            style: TextStyle(
               fontSize: 15,
-              color: AppColors.textSecondary,
+              color: context.aero.textSecondary,
             ),
           ),
         ),
@@ -207,6 +221,8 @@ class _LibraryScreenState extends State<LibraryScreen> {
   }
 
   Widget _newPlaylistTile(PlaylistsProvider collections) {
+    final c = context.aero;
+
     return Padding(
       padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 5),
       child: GlassTile(
@@ -225,17 +241,17 @@ class _LibraryScreenState extends State<LibraryScreen> {
               height: 46,
               decoration: BoxDecoration(
                 borderRadius: BorderRadius.circular(14),
-                color: AppColors.primary.withValues(alpha: 0.18),
+                color: c.primary.withValues(alpha: 0.18),
               ),
-              child: const Icon(Icons.add, color: AppColors.primary),
+              child: Icon(Icons.add, color: c.primary),
             ),
             const SizedBox(width: 12),
-            const Text(
+            Text(
               'Nueva playlist',
               style: TextStyle(
                 fontSize: 15,
                 fontWeight: FontWeight.w600,
-                color: AppColors.textPrimary,
+                color: c.textPrimary,
               ),
             ),
           ],

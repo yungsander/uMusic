@@ -16,8 +16,8 @@ class MiniPlayer extends StatelessWidget {
       PageRouteBuilder(
         transitionDuration: const Duration(milliseconds: 350),
         reverseTransitionDuration: const Duration(milliseconds: 300),
-        pageBuilder: (_, _, _) => const PlayerScreen(),
-        transitionsBuilder: (_, animation, _, child) {
+        pageBuilder: (_, __, ___) => const PlayerScreen(),
+        transitionsBuilder: (_, animation, __, child) {
           final curved = CurvedAnimation(
             parent: animation,
             curve: Curves.easeOutCubic,
@@ -50,6 +50,8 @@ class MiniPlayer extends StatelessWidget {
   }
 
   Widget _bar(BuildContext context, PlayerProvider player, SongModel song) {
+    final c = context.aero;
+
     return SafeArea(
       top: false,
       child: Padding(
@@ -81,19 +83,19 @@ class MiniPlayer extends StatelessWidget {
                                 song.title,
                                 maxLines: 1,
                                 overflow: TextOverflow.ellipsis,
-                                style: const TextStyle(
+                                style: TextStyle(
                                   fontSize: 14,
                                   fontWeight: FontWeight.w600,
-                                  color: AppColors.textPrimary,
+                                  color: c.textPrimary,
                                 ),
                               ),
                               Text(
                                 song.artistName,
                                 maxLines: 1,
                                 overflow: TextOverflow.ellipsis,
-                                style: const TextStyle(
+                                style: TextStyle(
                                   fontSize: 12,
-                                  color: AppColors.textSecondary,
+                                  color: c.textSecondary,
                                 ),
                               ),
                             ],
@@ -110,11 +112,12 @@ class MiniPlayer extends StatelessWidget {
                                   ? Icons.pause
                                   : Icons.play_arrow,
                               key: ValueKey(player.isPlaying),
+                              color: c.textPrimary,
                             ),
                           ),
                         ),
                         IconButton(
-                          icon: const Icon(Icons.skip_next),
+                          icon: Icon(Icons.skip_next, color: c.textPrimary),
                           onPressed: player.next,
                         ),
                       ],
@@ -135,6 +138,7 @@ class _MiniProgress extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
+    final c = context.aero;
     final player = context.read<PlayerProvider>();
     final knownMs = context
         .select<PlayerProvider, int>((p) => p.current?.duration ?? 0);
@@ -151,8 +155,8 @@ class _MiniProgress extends StatelessWidget {
             return LinearProgressIndicator(
               value: total > 0 ? (pos / total).clamp(0.0, 1.0) : 0,
               minHeight: 2,
-              backgroundColor: AppColors.border,
-              color: AppColors.primary,
+              backgroundColor: c.border,
+              color: c.primary,
             );
           },
         );

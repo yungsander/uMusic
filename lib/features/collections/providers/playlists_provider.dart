@@ -72,6 +72,18 @@ class PlaylistsProvider extends ChangeNotifier {
     _save();
   }
 
+  void reorderPlaylist(String playlistId, List<int> orderedIds) {
+    final p = byId(playlistId);
+    if (p == null) return;
+    final rest = p.songIds.where((id) => !orderedIds.contains(id)).toList();
+    p.songIds
+      ..clear()
+      ..addAll(orderedIds)
+      ..addAll(rest);
+    notifyListeners();
+    _save();
+  }
+
   void deletePlaylist(String id) {
     _playlists.removeWhere((p) => p.id == id);
     notifyListeners();

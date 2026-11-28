@@ -16,6 +16,7 @@ class _ProgressBarState extends State<ProgressBar> {
 
   @override
   Widget build(BuildContext context) {
+    final c = context.aero;
     final player = context.read<PlayerProvider>();
     // Duración que ya conoce la biblioteca: está disponible al instante
     final knownMs = context
@@ -46,9 +47,9 @@ class _ProgressBarState extends State<ProgressBar> {
                     thumbShape:
                         const RoundSliderThumbShape(enabledThumbRadius: 6),
                     overlayShape: SliderComponentShape.noOverlay,
-                    activeTrackColor: AppColors.primary,
-                    inactiveTrackColor: AppColors.border,
-                    thumbColor: AppColors.primary,
+                    activeTrackColor: c.primary,
+                    inactiveTrackColor: c.border,
+                    thumbColor: c.primary,
                   ),
                   child: Slider(
                     value: value,
@@ -69,13 +70,11 @@ class _ProgressBarState extends State<ProgressBar> {
                     children: [
                       Text(
                         formatDuration(Duration(milliseconds: value.round())),
-                        style: const TextStyle(
-                            fontSize: 12, color: AppColors.textSecondary),
+                        style: TextStyle(fontSize: 12, color: c.textSecondary),
                       ),
                       Text(
                         formatDuration(total),
-                        style: const TextStyle(
-                            fontSize: 12, color: AppColors.textSecondary),
+                        style: TextStyle(fontSize: 12, color: c.textSecondary),
                       ),
                     ],
                   ),

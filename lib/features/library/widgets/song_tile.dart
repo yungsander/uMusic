@@ -12,12 +12,14 @@ class SongTile extends StatelessWidget {
   final SongModel song;
   final VoidCallback onTap;
   final bool isCurrent;
+  final Widget? trailing;
 
   const SongTile({
     super.key,
     required this.song,
     required this.onTap,
     this.isCurrent = false,
+    this.trailing,
   });
 
   String _format(int? ms) {
@@ -37,6 +39,7 @@ class SongTile extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
+    final c = context.aero;
     final isFav = context
         .select<PlaylistsProvider, bool>((p) => p.isFavorite(song.id));
 
@@ -49,7 +52,7 @@ class SongTile extends StatelessWidget {
           showSongOptions(context, song);
         },
         highlighted: isCurrent,
-        padding: const EdgeInsets.fromLTRB(10, 10, 16, 10),
+        padding: EdgeInsets.fromLTRB(10, 10, trailing == null ? 16 : 6, 10),
         child: Row(
           children: [
             SongArtwork(id: song.id),
@@ -62,10 +65,10 @@ class SongTile extends StatelessWidget {
                     song.title,
                     maxLines: 1,
                     overflow: TextOverflow.ellipsis,
-                    style: const TextStyle(
+                    style: TextStyle(
                       fontSize: 15,
                       fontWeight: FontWeight.w600,
-                      color: AppColors.textPrimary,
+                      color: isCurrent ? c.primary : c.textPrimary,
                     ),
                   ),
                   const SizedBox(height: 2),
@@ -73,9 +76,9 @@ class SongTile extends StatelessWidget {
                     _artist,
                     maxLines: 1,
                     overflow: TextOverflow.ellipsis,
-                    style: const TextStyle(
+                    style: TextStyle(
                       fontSize: 12.5,
-                      color: AppColors.textSecondary,
+                      color: c.textSecondary,
                     ),
                   ),
                 ],
@@ -89,11 +92,9 @@ class SongTile extends StatelessWidget {
               ),
             Text(
               _format(song.duration),
-              style: const TextStyle(
-                fontSize: 12.5,
-                color: AppColors.textSecondary,
-              ),
+              style: TextStyle(fontSize: 12.5, color: c.textSecondary),
             ),
+            if (trailing != null) trailing!,
           ],
         ),
       ),

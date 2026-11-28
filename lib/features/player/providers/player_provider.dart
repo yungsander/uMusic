@@ -1,13 +1,20 @@
+import 'dart:async';
+import 'dart:convert';
 import 'dart:math';
 import 'package:audio_service/audio_service.dart' show MediaItem;
 import 'package:flutter/foundation.dart';
 import 'package:just_audio/just_audio.dart';
 import 'package:on_audio_query/on_audio_query.dart';
+import 'package:shared_preferences/shared_preferences.dart';
 import '../../../core/utils/song_utils.dart';
 
 class PlayerProvider extends ChangeNotifier {
+  static const _queueKey = 'umusic_queue_v1';
+  static const _stateKey = 'umusic_playback_v1';
+
   final AudioPlayer _player;
   final Random _random = Random();
+  Timer? _ticker;
 
   List<SongModel> _queue = [];
   List<SongModel> _original = [];
@@ -28,8 +35,11 @@ class PlayerProvider extends ChangeNotifier {
 
   PlayerProvider(this._player) {
     _player.playerStateStream.listen((state) {
+      final wasPlaying = isPlaying;
       isPlaying = state.playing;
       notifyListeners();
+      // Al pausar se guarda el punto exacto
+      if (wasPlaying && !state.playing) _savePlayback();
     });
 
     _player.currentIndexStream.listen((index) {
@@ -39,6 +49,7 @@ class PlayerProvider extends ChangeNotifier {
       if (index != _player.currentIndex) return;
       current = _queue[index];
       notifyListeners();
+      _savePlayback();
     });
 
     _player.playbackEventStream.listen(
@@ -47,7 +58,14 @@ class PlayerProvider extends ChangeNotifier {
         debugPrint('Error del reproductor: $e');
       },
     );
+
+    // Mientras suena, guarda la posición cada 5 segundos
+    _ticker = Timer.periodic(const Duration(seconds: 5), (_) {
+      if (isPlaying) _savePlayback();
+    });
   }
+
+  // ---------- Metadatos para la notificación ----------
 
   MediaItem _mediaItem(SongModel s) {
     final dur = s.duration;
@@ -71,6 +89,106 @@ class PlayerProvider extends ChangeNotifier {
       tag: _mediaItem(s),
     );
   }
+
+  // ---------- Guardar y restaurar la sesión ----------
+
+  Future<void> _saveQueue() async {
+    try {
+      final prefs = await SharedPreferences.getInstance();
+      await prefs.setString(
+        _queueKey,
+        jsonEncode({
+          'queue': _queue.map((s) => s.id).toList(),
+          'original': _original.map((s) => s.id).toList(),
+        }),
+      );
+    } catch (e) {
+      debugPrint('Error al guardar la cola: $e');
+    }
+  }
+
+  Future<void> _savePlayback() async {
+    final song = current;
+    if (song == null || _loading) return;
+    try {
+      final prefs = await SharedPreferences.getInstance();
+      await prefs.setString(
+        _stateKey,
+        jsonEncode({
+          'currentId': song.id,
+          'positionMs': _player.position.inMilliseconds,
+          'shuffle': shuffle,
+          'loop': loopMode.index,
+        }),
+      );
+    } catch (e) {
+      debugPrint('Error al guardar el estado: $e');
+    }
+  }
+
+  /// Carga la última cola, canción y posición, sin empezar a sonar.
+  /// [resolve] convierte identificadores en canciones de la biblioteca.
+  Future<void> restoreSession(
+    List<SongModel> Function(Iterable<int>) resolve,
+  ) async {
+    if (current != null) return; // el usuario ya empezó a reproducir algo
+
+    try {
+      final prefs = await SharedPreferences.getInstance();
+      final queueRaw = prefs.getString(_queueKey);
+      final stateRaw = prefs.getString(_stateKey);
+      if (queueRaw == null || stateRaw == null) return;
+
+      final queueData = jsonDecode(queueRaw) as Map<String, dynamic>;
+      final state = jsonDecode(stateRaw) as Map<String, dynamic>;
+
+      final songs = resolve(
+        ((queueData['queue'] as List?) ?? []).map((e) => e as int),
+      );
+      if (songs.isEmpty) return;
+
+      final savedId = state['currentId'];
+      var index = songs.indexWhere((s) => s.id == savedId);
+      final found = index >= 0;
+      if (!found) index = 0;
+      final position = Duration(
+        milliseconds: found ? (state['positionMs'] as int? ?? 0) : 0,
+      );
+
+      shuffle = state['shuffle'] as bool? ?? false;
+      final loopIndex = state['loop'] as int? ?? 0;
+      loopMode = LoopMode
+          .values[loopIndex.clamp(0, LoopMode.values.length - 1).toInt()];
+      _original = shuffle
+          ? resolve(((queueData['original'] as List?) ?? []).map((e) => e as int))
+          : [];
+
+      final id = ++_loadId;
+      _loading = true;
+      _queue = songs;
+      current = songs[index];
+      notifyListeners();
+
+      try {
+        await _player.setAudioSources(
+          songs.map(_source).toList(),
+          initialIndex: index,
+          initialPosition: position,
+        );
+        if (id != _loadId) return;
+        await _player.setLoopMode(loopMode);
+      } on PlayerInterruptedException {
+        return;
+      } finally {
+        if (id == _loadId) _loading = false;
+        notifyListeners();
+      }
+    } catch (e) {
+      debugPrint('No se pudo restaurar la sesión: $e');
+    }
+  }
+
+  // ---------- Reproducción ----------
 
   Future<void> playQueue(List<SongModel> songs, int index) async {
     final id = ++_loadId;
@@ -104,6 +222,8 @@ class PlayerProvider extends ChangeNotifier {
       current = order[startIndex];
       _loading = false;
       notifyListeners();
+      _saveQueue();
+      _savePlayback();
 
       // Sin await: play() solo termina cuando la reproducción se pausa o acaba
       _player.play().catchError((Object e) {
@@ -118,6 +238,7 @@ class PlayerProvider extends ChangeNotifier {
     }
   }
 
+  /// Reproduce una lista en orden aleatorio, empezando por una canción al azar.
   Future<void> playShuffled(List<SongModel> songs) async {
     if (songs.isEmpty) return;
     shuffle = true;
@@ -129,12 +250,15 @@ class PlayerProvider extends ChangeNotifier {
   Future<void> previous() => _player.seekToPrevious();
   Future<void> seek(Duration position) => _player.seek(position);
 
-  // ---------- Aleatorio ----------
+  // ---------- Aleatorio y repetición ----------
 
   Future<void> toggleShuffle() async {
     shuffle = !shuffle;
     notifyListeners();
-    if (_queue.length < 2) return;
+    if (_queue.length < 2) {
+      _savePlayback();
+      return;
+    }
 
     final i = _player.currentIndex;
     if (i == null) return;
@@ -161,6 +285,7 @@ class PlayerProvider extends ChangeNotifier {
         final before = restored.sublist(0, k);
         final after = restored.sublist(k + 1);
         _queue = restored;
+        _original = [];
         notifyListeners();
         if (i + 1 < oldLength) {
           await _player.removeAudioSourceRange(i + 1, oldLength);
@@ -178,6 +303,8 @@ class PlayerProvider extends ChangeNotifier {
     } finally {
       _busy = false;
       notifyListeners();
+      _saveQueue();
+      _savePlayback();
     }
   }
 
@@ -189,6 +316,7 @@ class PlayerProvider extends ChangeNotifier {
     };
     await _player.setLoopMode(loopMode);
     notifyListeners();
+    _savePlayback();
   }
 
   // ---------- Cola ----------
@@ -204,6 +332,7 @@ class PlayerProvider extends ChangeNotifier {
         debugPrint('Error al reproducir: $e');
       });
     }
+    _savePlayback();
   }
 
   /// Cambia de lugar una canción (recibe los índices de ReorderableListView).
@@ -223,6 +352,7 @@ class PlayerProvider extends ChangeNotifier {
     } finally {
       _busy = false;
       notifyListeners();
+      _saveQueue();
     }
   }
 
@@ -241,11 +371,75 @@ class PlayerProvider extends ChangeNotifier {
     } finally {
       _busy = false;
       notifyListeners();
+      _saveQueue();
+    }
+  }
+
+  /// Agrega una canción al final de la cola. Devuelve false si ya estaba.
+  Future<bool> addToQueue(SongModel song) async {
+    if (_queue.isEmpty || current == null) {
+      await playQueue([song], 0);
+      return true;
+    }
+    if (_queue.any((s) => s.id == song.id)) return false;
+
+    _busy = true;
+    try {
+      _queue.add(song);
+      if (shuffle) _original.add(song);
+      notifyListeners();
+      await _player.addAudioSource(_source(song));
+      _saveQueue();
+      return true;
+    } catch (e) {
+      debugPrint('Error al agregar a la cola: $e');
+      return false;
+    } finally {
+      _busy = false;
+      notifyListeners();
+    }
+  }
+
+  /// Pone una canción justo después de la que suena.
+  /// Si ya estaba en la cola, la mueve a ese lugar.
+  Future<void> playNext(SongModel song) async {
+    if (_queue.isEmpty || current == null) {
+      await playQueue([song], 0);
+      return;
+    }
+
+    final cur = _player.currentIndex ?? currentQueueIndex;
+    final existing = _queue.indexWhere((s) => s.id == song.id);
+    if (existing == cur) return; // ya es la que suena
+
+    _busy = true;
+    try {
+      if (existing >= 0) {
+        var target = cur + 1;
+        if (existing < target) target -= 1;
+        if (existing == target) return; // ya está justo después
+        final item = _queue.removeAt(existing);
+        _queue.insert(target, item);
+        notifyListeners();
+        await _player.moveAudioSource(existing, target);
+      } else {
+        _queue.insert(cur + 1, song);
+        if (shuffle) _original.add(song);
+        notifyListeners();
+        await _player.insertAudioSource(cur + 1, _source(song));
+      }
+      _saveQueue();
+    } catch (e) {
+      debugPrint('Error al reproducir a continuación: $e');
+    } finally {
+      _busy = false;
+      notifyListeners();
     }
   }
 
   @override
   void dispose() {
+    _ticker?.cancel();
     _player.dispose();
     super.dispose();
   }

@@ -4,12 +4,13 @@ import 'package:provider/provider.dart';
 import '../../../core/theme/app_theme.dart';
 import '../../../core/utils/song_utils.dart';
 import '../../../widgets/aero.dart';
+import '../../player/providers/player_provider.dart';
 import '../providers/playlists_provider.dart';
 import 'name_dialog.dart';
 
 const Color kHeartColor = Color(0xFFE5486B);
 
-/// Menú de una canción: favorito y agregar a playlist.
+/// Menú de una canción: cola, favorito y agregar a playlist.
 Future<void> showSongOptions(BuildContext context, SongModel song) {
   return showModalBottomSheet<void>(
     context: context,
@@ -93,6 +94,33 @@ class _SongOptions extends StatelessWidget {
           ),
         ),
         const Divider(height: 1),
+        ListTile(
+          leading: const Icon(Icons.playlist_play),
+          title: const Text('Reproducir a continuación'),
+          onTap: () {
+            final player = context.read<PlayerProvider>();
+            Navigator.of(context).pop();
+            player.playNext(song);
+            if (parentContext.mounted) {
+              _toast(parentContext, 'Se reproducirá a continuación');
+            }
+          },
+        ),
+        ListTile(
+          leading: const Icon(Icons.queue),
+          title: const Text('Agregar a la cola'),
+          onTap: () async {
+            final player = context.read<PlayerProvider>();
+            Navigator.of(context).pop();
+            final added = await player.addToQueue(song);
+            if (parentContext.mounted) {
+              _toast(
+                parentContext,
+                added ? 'Agregada a la cola' : 'Ya está en la cola',
+              );
+            }
+          },
+        ),
         ListTile(
           leading: Icon(
             isFav ? Icons.favorite : Icons.favorite_border,

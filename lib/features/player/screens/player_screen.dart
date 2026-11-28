@@ -17,6 +17,7 @@ class PlayerScreen extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
+    final c = context.aero;
     final player = context.watch<PlayerProvider>();
     final song = player.current;
     if (song == null) return const AeroScaffold(body: SizedBox.shrink());
@@ -55,7 +56,7 @@ class PlayerScreen extends StatelessWidget {
         padding: const EdgeInsets.fromLTRB(24, 8, 24, 24),
         child: Column(
           children: [
-            _artwork(song, side, player.isPlaying),
+            _artwork(c, song, side, player.isPlaying),
             const SizedBox(height: 28),
             GlassCard(
               padding: const EdgeInsets.fromLTRB(20, 16, 12, 12),
@@ -72,10 +73,10 @@ class PlayerScreen extends StatelessWidget {
                               song.title,
                               maxLines: 1,
                               overflow: TextOverflow.ellipsis,
-                              style: const TextStyle(
+                              style: TextStyle(
                                 fontSize: 22,
                                 fontWeight: FontWeight.w600,
-                                color: AppColors.textPrimary,
+                                color: c.textPrimary,
                               ),
                             ),
                             const SizedBox(height: 4),
@@ -83,9 +84,9 @@ class PlayerScreen extends StatelessWidget {
                               song.artistName,
                               maxLines: 1,
                               overflow: TextOverflow.ellipsis,
-                              style: const TextStyle(
+                              style: TextStyle(
                                 fontSize: 16,
-                                color: AppColors.textSecondary,
+                                color: c.textSecondary,
                               ),
                             ),
                           ],
@@ -105,8 +106,7 @@ class PlayerScreen extends StatelessWidget {
                           child: Icon(
                             isFav ? Icons.favorite : Icons.favorite_border,
                             key: ValueKey(isFav),
-                            color:
-                                isFav ? kHeartColor : AppColors.textSecondary,
+                            color: isFav ? kHeartColor : c.textSecondary,
                           ),
                         ),
                       ),
@@ -115,7 +115,7 @@ class PlayerScreen extends StatelessWidget {
                   const SizedBox(height: 12),
                   const ProgressBar(),
                   const SizedBox(height: 8),
-                  _controls(player),
+                  _controls(c, player),
                 ],
               ),
             ),
@@ -125,7 +125,7 @@ class PlayerScreen extends StatelessWidget {
     );
   }
 
-  Widget _artwork(SongModel song, double side, bool playing) {
+  Widget _artwork(AeroColors c, SongModel song, double side, bool playing) {
     return AnimatedScale(
       scale: playing ? 1.0 : 0.92,
       duration: const Duration(milliseconds: 300),
@@ -133,12 +133,12 @@ class PlayerScreen extends StatelessWidget {
       child: Container(
         decoration: BoxDecoration(
           borderRadius: BorderRadius.circular(28),
-          border: Border.all(color: AppColors.border, width: 2),
-          boxShadow: const [
+          border: Border.all(color: c.border, width: 2),
+          boxShadow: [
             BoxShadow(
-              color: Color(0x55062E7A),
+              color: c.shadowStrong,
               blurRadius: 40,
-              offset: Offset(0, 16),
+              offset: const Offset(0, 16),
             ),
           ],
         ),
@@ -153,7 +153,7 @@ class PlayerScreen extends StatelessWidget {
     );
   }
 
-  Widget _controls(PlayerProvider player) {
+  Widget _controls(AeroColors c, PlayerProvider player) {
     return FittedBox(
       fit: BoxFit.scaleDown,
       child: Row(
@@ -162,15 +162,14 @@ class PlayerScreen extends StatelessWidget {
           IconButton(
             icon: Icon(
               Icons.shuffle,
-              color:
-                  player.shuffle ? AppColors.primary : AppColors.textSecondary,
+              color: player.shuffle ? c.primary : c.textSecondary,
             ),
             onPressed: player.toggleShuffle,
           ),
           const SizedBox(width: 4),
           IconButton(
             iconSize: 36,
-            icon: const Icon(Icons.skip_previous),
+            icon: Icon(Icons.skip_previous, color: c.textPrimary),
             onPressed: player.previous,
           ),
           const SizedBox(width: 4),
@@ -178,7 +177,7 @@ class PlayerScreen extends StatelessWidget {
             iconSize: 36,
             style: IconButton.styleFrom(
               backgroundColor: Colors.white,
-              foregroundColor: AppColors.skyTop,
+              foregroundColor: c.playIcon,
               padding: const EdgeInsets.all(16),
             ),
             onPressed: player.togglePlay,
@@ -195,7 +194,7 @@ class PlayerScreen extends StatelessWidget {
           const SizedBox(width: 4),
           IconButton(
             iconSize: 36,
-            icon: const Icon(Icons.skip_next),
+            icon: Icon(Icons.skip_next, color: c.textPrimary),
             onPressed: player.next,
           ),
           const SizedBox(width: 4),
@@ -205,8 +204,8 @@ class PlayerScreen extends StatelessWidget {
                   ? Icons.repeat_one
                   : Icons.repeat,
               color: player.loopMode == LoopMode.off
-                  ? AppColors.textSecondary
-                  : AppColors.primary,
+                  ? c.textSecondary
+                  : c.primary,
             ),
             onPressed: player.cycleLoop,
           ),

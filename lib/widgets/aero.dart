@@ -21,18 +21,21 @@ const List<BubbleSpec> kBubbles = [
   BubbleSpec(0.85, 0.88, 22),
 ];
 
-/// Fondo de ondas vectoriales con burbujas encima.
+/// Fondo de ondas con burbujas encima (cambia según el tema).
 class AeroBackground extends StatelessWidget {
   final List<BubbleSpec> bubbles;
   const AeroBackground({super.key, this.bubbles = kBubbles});
 
   @override
   Widget build(BuildContext context) {
+    final c = context.aero;
     return Stack(
       fit: StackFit.expand,
       children: [
-        const VectorWaveBackground(),
-        CustomPaint(painter: _BubblePainter(bubbles)),
+        RepaintBoundary(
+          child: CustomPaint(painter: _WavePainter(c), size: Size.infinite),
+        ),
+        CustomPaint(painter: _BubblePainter(bubbles, c)),
       ],
     );
   }
@@ -40,27 +43,29 @@ class AeroBackground extends StatelessWidget {
 
 class _BubblePainter extends CustomPainter {
   final List<BubbleSpec> bubbles;
-  const _BubblePainter(this.bubbles);
+  final AeroColors c;
+  const _BubblePainter(this.bubbles, this.c);
 
   @override
   void paint(Canvas canvas, Size size) {
     final scale = size.shortestSide / 400;
+    final k = c.isDark ? 0.6 : 1.0;
 
     for (final b in bubbles) {
-      final c = Offset(size.width * b.x, size.height * b.y);
+      final center = Offset(size.width * b.x, size.height * b.y);
       final r = b.size * scale / 2;
-      final rect = Rect.fromCircle(center: c, radius: r);
-      final o = b.opacity;
+      final rect = Rect.fromCircle(center: center, radius: r);
+      final o = b.opacity * k;
 
       // Cuerpo casi transparente, más claro hacia el borde
       canvas.drawCircle(
-        c,
+        center,
         r,
         Paint()
           ..shader = RadialGradient(
             colors: [
               const Color(0x00FFFFFF),
-              Color.fromRGBO(63, 184, 214, 0.10 * o),
+              c.bubbleTint.withValues(alpha: 0.10 * o),
               Color.fromRGBO(255, 255, 255, 0.45 * o),
             ],
             stops: const [0.0, 0.75, 1.0],
@@ -69,7 +74,7 @@ class _BubblePainter extends CustomPainter {
 
       // Borde
       canvas.drawCircle(
-        c,
+        center,
         r,
         Paint()
           ..style = PaintingStyle.stroke
@@ -80,7 +85,7 @@ class _BubblePainter extends CustomPainter {
       // Brillo principal arriba a la izquierda
       canvas.drawOval(
         Rect.fromCenter(
-          center: c.translate(-r * 0.38, -r * 0.42),
+          center: center.translate(-r * 0.38, -r * 0.42),
           width: r * 0.5,
           height: r * 0.28,
         ),
@@ -104,7 +109,105 @@ class _BubblePainter extends CustomPainter {
 
   @override
   bool shouldRepaint(covariant _BubblePainter oldDelegate) =>
-      oldDelegate.bubbles != bubbles;
+      oldDelegate.bubbles != bubbles || oldDelegate.c != c;
+}
+
+/// Una cinta: dos bordes (curvas de Bézier con 4 puntos, en proporciones 0 a 1)
+/// y muchas líneas finas interpoladas entre ellos.
+class _Ribbon {
+  final List<Offset> a;
+  final List<Offset> b;
+  final int colorIndex; // 0, 1 o 2: ribbonA, ribbonB, ribbonC
+  final int lines;
+  const _Ribbon(this.a, this.b, this.colorIndex, {this.lines = 90});
+}
+
+class _WavePainter extends CustomPainter {
+  final AeroColors c;
+  const _WavePainter(this.c);
+
+  static const List<_Ribbon> _ribbons = [
+    // Cinta grande, a lo largo del lado izquierdo
+    _Ribbon(
+      [Offset(-0.10, -0.05), Offset(-0.15, 0.45), Offset(0.20, 0.95), Offset(1.15, 1.00)],
+      [Offset(0.30, -0.05), Offset(-0.05, 0.40), Offset(0.30, 0.85), Offset(1.15, 0.90)],
+      0,
+    ),
+    // Cinta interior, rodea la zona luminosa
+    _Ribbon(
+      [Offset(0.55, -0.05), Offset(0.05, 0.20), Offset(0.15, 0.75), Offset(0.85, 1.10)],
+      [Offset(1.10, 0.15), Offset(0.40, 0.15), Offset(0.25, 0.70), Offset(1.10, 0.95)],
+      1,
+    ),
+    // Cinta verde, más fina
+    _Ribbon(
+      [Offset(0.80, -0.05), Offset(0.20, 0.15), Offset(0.10, 0.60), Offset(0.60, 1.10)],
+      [Offset(0.95, -0.05), Offset(0.30, 0.20), Offset(0.20, 0.65), Offset(0.75, 1.10)],
+      2,
+      lines: 60,
+    ),
+  ];
+
+  @override
+  void paint(Canvas canvas, Size size) {
+    final full = Offset.zero & size;
+
+    // Base del fondo
+    canvas.drawRect(
+      full,
+      Paint()
+        ..shader = LinearGradient(
+          begin: Alignment.topLeft,
+          end: Alignment.bottomRight,
+          colors: c.sky,
+          stops: const [0.0, 0.55, 1.0],
+        ).createShader(full),
+    );
+
+    // Zona luminosa a la derecha
+    canvas.drawRect(
+      full,
+      Paint()
+        ..shader = RadialGradient(
+          center: const Alignment(0.7, 0.1),
+          radius: 0.8,
+          colors: [c.glow, c.glow.withValues(alpha: 0)],
+        ).createShader(full),
+    );
+
+    final colors = [c.ribbonA, c.ribbonB, c.ribbonC];
+    Offset scale(Offset o) => Offset(o.dx * size.width, o.dy * size.height);
+
+    for (final r in _ribbons) {
+      for (var i = 0; i < r.lines; i++) {
+        final t = i / (r.lines - 1);
+        final p = List.generate(
+          4,
+          (k) => scale(Offset.lerp(r.a[k], r.b[k], t)!),
+        );
+
+        // Más opacas en los bordes de la cinta, casi transparentes al centro
+        final edge = (2 * t - 1).abs();
+        final alpha = (0.10 + 0.40 * edge * edge) * c.ribbonAlpha;
+
+        final path = Path()
+          ..moveTo(p[0].dx, p[0].dy)
+          ..cubicTo(p[1].dx, p[1].dy, p[2].dx, p[2].dy, p[3].dx, p[3].dy);
+
+        canvas.drawPath(
+          path,
+          Paint()
+            ..style = PaintingStyle.stroke
+            ..strokeWidth = 0.8
+            ..isAntiAlias = true
+            ..color = colors[r.colorIndex].withValues(alpha: alpha),
+        );
+      }
+    }
+  }
+
+  @override
+  bool shouldRepaint(covariant _WavePainter oldDelegate) => oldDelegate.c != c;
 }
 
 /// Scaffold con el fondo Aero detrás.
@@ -138,7 +241,7 @@ class AeroScaffold extends StatelessWidget {
   }
 }
 
-/// Panel de vidrio translúcido. Con blur: false es más liviano.
+/// Panel de vidrio. Con blur: false es más liviano.
 class GlassCard extends StatelessWidget {
   final Widget child;
   final EdgeInsetsGeometry padding;
@@ -155,19 +258,18 @@ class GlassCard extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
+    final c = context.aero;
     final shape = BorderRadius.circular(radius);
 
     final panel = Container(
       padding: padding,
       decoration: BoxDecoration(
         borderRadius: shape,
-        border: Border.all(color: AppColors.border),
+        border: Border.all(color: c.border),
         gradient: LinearGradient(
           begin: Alignment.topLeft,
           end: Alignment.bottomRight,
-          colors: blur
-              ? const [Color(0x55FFFFFF), Color(0x1FFFFFFF)]
-              : const [Color(0xE6F4FBFD), Color(0xCCE3F4F8)],
+          colors: blur ? c.panelBlur : c.panelSolid,
         ),
       ),
       child: child,
@@ -176,11 +278,11 @@ class GlassCard extends StatelessWidget {
     return Container(
       decoration: BoxDecoration(
         borderRadius: shape,
-        boxShadow: const [
+        boxShadow: [
           BoxShadow(
-            color: Color(0x33062E7A),
+            color: c.shadowStrong,
             blurRadius: 24,
-            offset: Offset(0, 8),
+            offset: const Offset(0, 8),
           ),
         ],
       ),
@@ -197,113 +299,25 @@ class GlassCard extends StatelessWidget {
   }
 }
 
-class VectorWaveBackground extends StatelessWidget {
-  const VectorWaveBackground({super.key});
+/// Marco común de los paneles inferiores (bottom sheets).
+class GlassSheetFrame extends StatelessWidget {
+  final Widget child;
+  const GlassSheetFrame({super.key, required this.child});
 
   @override
   Widget build(BuildContext context) {
-    return const RepaintBoundary(
-      child: SizedBox.expand(
-        child: CustomPaint(painter: _WavePainter()),
+    return SafeArea(
+      child: Padding(
+        padding: const EdgeInsets.fromLTRB(12, 0, 12, 12),
+        child: GlassCard(
+          blur: false,
+          radius: 28,
+          padding: const EdgeInsets.symmetric(vertical: 8),
+          child: Material(type: MaterialType.transparency, child: child),
+        ),
       ),
     );
   }
-}
-
-/// Una cinta: dos bordes (curvas de Bézier con 4 puntos, en proporciones 0 a 1)
-/// y muchas líneas finas interpoladas entre ellos.
-class _Ribbon {
-  final List<Offset> a;
-  final List<Offset> b;
-  final Color color;
-  final int lines;
-  const _Ribbon(this.a, this.b, this.color, {this.lines = 90});
-}
-
-class _WavePainter extends CustomPainter {
-  const _WavePainter();
-
-  static const List<_Ribbon> _ribbons = [
-    // Cinta aqua grande, a lo largo del lado izquierdo
-    _Ribbon(
-      [Offset(-0.10, -0.05), Offset(-0.15, 0.45), Offset(0.20, 0.95), Offset(1.15, 1.00)],
-      [Offset(0.30, -0.05), Offset(-0.05, 0.40), Offset(0.30, 0.85), Offset(1.15, 0.90)],
-      Color(0xFF2DB5D6),
-    ),
-    // Cinta aqua interior, rodea la zona blanca
-    _Ribbon(
-      [Offset(0.55, -0.05), Offset(0.05, 0.20), Offset(0.15, 0.75), Offset(0.85, 1.10)],
-      [Offset(1.10, 0.15), Offset(0.40, 0.15), Offset(0.25, 0.70), Offset(1.10, 0.95)],
-      Color(0xFF3FB8D6),
-    ),
-    // Cinta verde, más fina
-    _Ribbon(
-      [Offset(0.80, -0.05), Offset(0.20, 0.15), Offset(0.10, 0.60), Offset(0.60, 1.10)],
-      [Offset(0.95, -0.05), Offset(0.30, 0.20), Offset(0.20, 0.65), Offset(0.75, 1.10)],
-      Color(0xFF6DB83A),
-      lines: 60,
-    ),
-  ];
-
-  @override
-  void paint(Canvas canvas, Size size) {
-    final full = Offset.zero & size;
-
-    // Base: aqua claro -> blanco -> verde claro
-    canvas.drawRect(
-      full,
-      Paint()
-        ..shader = const LinearGradient(
-          begin: Alignment.topLeft,
-          end: Alignment.bottomRight,
-          colors: [Color(0xFFC4EEF4), Color(0xFFF2FCFA), Color(0xFFDDF4C9)],
-          stops: [0.0, 0.55, 1.0],
-        ).createShader(full),
-    );
-
-    // Zona blanca luminosa a la derecha
-    canvas.drawRect(
-      full,
-      Paint()
-        ..shader = const RadialGradient(
-          center: Alignment(0.7, 0.1),
-          radius: 0.8,
-          colors: [Color(0xFFFFFFFF), Color(0x00FFFFFF)],
-        ).createShader(full),
-    );
-
-    Offset scale(Offset o) => Offset(o.dx * size.width, o.dy * size.height);
-
-    for (final r in _ribbons) {
-      for (var i = 0; i < r.lines; i++) {
-        final t = i / (r.lines - 1);
-        final p = List.generate(
-          4,
-          (k) => scale(Offset.lerp(r.a[k], r.b[k], t)!),
-        );
-
-        // Más opacas en los bordes de la cinta, casi transparentes al centro
-        final edge = (2 * t - 1).abs();
-        final alpha = 0.10 + 0.40 * edge * edge;
-
-        final path = Path()
-          ..moveTo(p[0].dx, p[0].dy)
-          ..cubicTo(p[1].dx, p[1].dy, p[2].dx, p[2].dy, p[3].dx, p[3].dy);
-
-        canvas.drawPath(
-          path,
-          Paint()
-            ..style = PaintingStyle.stroke
-            ..strokeWidth = 0.8
-            ..isAntiAlias = true
-            ..color = r.color.withValues(alpha: alpha),
-        );
-      }
-    }
-  }
-
-  @override
-  bool shouldRepaint(covariant CustomPainter oldDelegate) => false;
 }
 
 /// Fila de vidrio sin desenfoque (rápida en listas) con efecto al presionar.
@@ -334,6 +348,7 @@ class _GlassTileState extends State<GlassTile> {
 
   @override
   Widget build(BuildContext context) {
+    final c = context.aero;
     final hl = widget.highlighted;
 
     return GestureDetector(
@@ -353,23 +368,19 @@ class _GlassTileState extends State<GlassTile> {
           decoration: BoxDecoration(
             borderRadius: BorderRadius.circular(widget.radius),
             border: Border.all(
-              color: hl
-                  ? AppColors.primary.withValues(alpha: 0.7)
-                  : const Color(0xB3FFFFFF),
+              color: hl ? c.primary.withValues(alpha: 0.7) : c.glassBorder,
               width: hl ? 1.5 : 1,
             ),
             gradient: LinearGradient(
               begin: Alignment.topLeft,
               end: Alignment.bottomRight,
-              colors: hl
-                  ? const [Color(0xCCEFFBE3), Color(0x80C9EBA6)]
-                  : const [Color(0xB8FFFFFF), Color(0x73FFFFFF)],
+              colors: hl ? c.glassFillActive : c.glassFill,
             ),
-            boxShadow: const [
+            boxShadow: [
               BoxShadow(
-                color: Color(0x1F0B5C80),
+                color: c.shadow,
                 blurRadius: 12,
-                offset: Offset(0, 4),
+                offset: const Offset(0, 4),
               ),
             ],
           ),

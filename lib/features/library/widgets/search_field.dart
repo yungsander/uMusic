@@ -21,23 +21,24 @@ class _SearchFieldState extends State<SearchField> {
 
   @override
   Widget build(BuildContext context) {
+    final c = context.aero;
     final lib = context.read<LibraryProvider>();
 
     return Container(
       margin: const EdgeInsets.fromLTRB(14, 8, 14, 4),
       decoration: BoxDecoration(
         borderRadius: BorderRadius.circular(22),
-        border: Border.all(color: const Color(0xB3FFFFFF)),
-        gradient: const LinearGradient(
+        border: Border.all(color: c.glassBorder),
+        gradient: LinearGradient(
           begin: Alignment.topLeft,
           end: Alignment.bottomRight,
-          colors: [Color(0xB8FFFFFF), Color(0x73FFFFFF)],
+          colors: c.glassFill,
         ),
-        boxShadow: const [
+        boxShadow: [
           BoxShadow(
-            color: Color(0x1F0B5C80),
+            color: c.shadow,
             blurRadius: 12,
-            offset: Offset(0, 4),
+            offset: const Offset(0, 4),
           ),
         ],
       ),
@@ -45,24 +46,23 @@ class _SearchFieldState extends State<SearchField> {
         controller: _controller,
         onChanged: lib.setQuery,
         textInputAction: TextInputAction.search,
-        cursorColor: AppColors.primary,
-        style: const TextStyle(fontSize: 15, color: AppColors.textPrimary),
+        cursorColor: c.primary,
+        style: TextStyle(fontSize: 15, color: c.textPrimary),
         decoration: InputDecoration(
           hintText: 'Buscar canciones, artistas, álbumes',
-          hintStyle: const TextStyle(color: AppColors.textSecondary),
+          hintStyle: TextStyle(color: c.textSecondary),
           filled: false,
           border: InputBorder.none,
           enabledBorder: InputBorder.none,
           focusedBorder: InputBorder.none,
           contentPadding: const EdgeInsets.symmetric(vertical: 14),
-          prefixIcon:
-              const Icon(Icons.search, color: AppColors.textSecondary),
+          prefixIcon: Icon(Icons.search, color: c.textSecondary),
           suffixIcon: ValueListenableBuilder<TextEditingValue>(
             valueListenable: _controller,
-            builder: (_, value, _) {
+            builder: (_, value, __) {
               if (value.text.isEmpty) return const SizedBox.shrink();
               return IconButton(
-                icon: const Icon(Icons.close, color: AppColors.textSecondary),
+                icon: Icon(Icons.close, color: c.textSecondary),
                 onPressed: () {
                   _controller.clear();
                   lib.setQuery('');
