@@ -3,7 +3,12 @@ import 'package:just_audio/just_audio.dart';
 
 /// Conecta just_audio con la notificación y la pantalla de bloqueo.
 class UMusicAudioHandler extends BaseAudioHandler with SeekHandler {
-  final AudioPlayer player = AudioPlayer();
+  /// Ecualizador de Android, conectado al reproductor mediante el pipeline.
+  final AndroidEqualizer equalizer = AndroidEqualizer();
+
+  late final AudioPlayer player = AudioPlayer(
+    audioPipeline: AudioPipeline(androidAudioEffects: [equalizer]),
+  );
 
   UMusicAudioHandler() {
     player.playbackEventStream.listen((event) {

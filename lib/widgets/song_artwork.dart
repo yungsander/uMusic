@@ -1,23 +1,33 @@
+import 'dart:typed_data';
 import 'package:flutter/foundation.dart';
 import 'package:material_ui/material_ui.dart';
 import 'package:on_audio_query/on_audio_query.dart';
 import '../core/theme/app_theme.dart';
 
 /// Guarda las carátulas en memoria para no pedirlas al sistema en cada scroll.
+/// Las grandes (reproductor) y las pequeñas (listas) van en cachés separadas.
 class ArtworkCache {
   static final OnAudioQuery _query = OnAudioQuery();
-  static final Map<String, Uint8List?> _cache = {};
+  static final Map<String, Uint8List?> _small = {};
+  static final Map<String, Uint8List?> _large = {};
   static final Map<String, Future<Uint8List?>> _pending = {};
-  static const int _maxEntries = 400;
+  static const int _maxSmall = 400;
+  static const int _maxLarge = 16;
+
+  static Map<String, Uint8List?> _mapFor(int size) =>
+      size >= 400 ? _large : _small;
 
   static String _key(int id, int size) => '$id:$size';
 
-  static bool has(int id, int size) => _cache.containsKey(_key(id, size));
-  static Uint8List? peek(int id, int size) => _cache[_key(id, size)];
+  static bool has(int id, int size) =>
+      _mapFor(size).containsKey(_key(id, size));
+
+  static Uint8List? peek(int id, int size) => _mapFor(size)[_key(id, size)];
 
   static Future<Uint8List?> load(int id, {int size = 150}) {
+    final map = _mapFor(size);
     final key = _key(id, size);
-    if (_cache.containsKey(key)) return SynchronousFuture(_cache[key]);
+    if (map.containsKey(key)) return SynchronousFuture(map[key]);
 
     return _pending.putIfAbsent(key, () async {
       Uint8List? bytes;
@@ -32,8 +42,9 @@ class ArtworkCache {
       } catch (_) {
         bytes = null;
       }
-      _cache[key] = bytes;
-      if (_cache.length > _maxEntries) _cache.remove(_cache.keys.first);
+      map[key] = bytes;
+      final max = size >= 400 ? _maxLarge : _maxSmall;
+      if (map.length > max) map.remove(map.keys.first);
       _pending.remove(key);
       return bytes;
     });
@@ -95,6 +106,7 @@ class _SongArtworkState extends State<SongArtwork> {
 
   @override
   Widget build(BuildContext context) {
+    final c = context.aero;
     final dpr = MediaQuery.devicePixelRatioOf(context);
     final bytes = _bytes;
     final radius = BorderRadius.circular(widget.radius);
@@ -107,14 +119,14 @@ class _SongArtworkState extends State<SongArtwork> {
         child: (bytes == null || bytes.isEmpty)
             ? Container(
                 decoration: BoxDecoration(
-                  color: const Color(0x99FFFFFF),
-                  border: Border.all(color: AppColors.border),
+                  color: c.placeholder,
+                  border: Border.all(color: c.border),
                   borderRadius: radius,
                 ),
                 child: Icon(
                   Icons.music_note_outlined,
                   size: widget.iconSize,
-                  color: AppColors.textSecondary,
+                  color: c.textSecondary,
                 ),
               )
             : Image.memory(

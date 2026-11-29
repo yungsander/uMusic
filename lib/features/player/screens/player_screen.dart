@@ -1,14 +1,13 @@
 import 'package:just_audio/just_audio.dart' show LoopMode;
 import 'package:material_ui/material_ui.dart';
-import 'package:on_audio_query/on_audio_query.dart';
 import 'package:provider/provider.dart';
 import '../../../core/theme/app_theme.dart';
 import '../../../core/utils/song_utils.dart';
 import '../../../widgets/aero.dart';
-import '../../../widgets/song_artwork.dart';
 import '../../collections/providers/playlists_provider.dart';
 import '../../collections/widgets/song_options_sheet.dart';
 import '../providers/player_provider.dart';
+import '../widgets/cover_switcher.dart';
 import '../widgets/progress_bar.dart';
 import 'queue_screen.dart';
 
@@ -25,6 +24,14 @@ class PlayerScreen extends StatelessWidget {
     final isFav = context.watch<PlaylistsProvider>().isFavorite(song.id);
     final screen = MediaQuery.of(context).size;
     final side = (screen.width - 64).clamp(0.0, screen.height * 0.4).toDouble();
+
+    // Vecinas en la cola: sus portadas se preparan de antemano
+    final queue = player.queue;
+    final index = player.currentQueueIndex;
+    final neighborIds = <int>[
+      if (index >= 0 && index + 1 < queue.length) queue[index + 1].id,
+      if (index > 0) queue[index - 1].id,
+    ];
 
     return AeroScaffold(
       appBar: AppBar(
@@ -49,7 +56,7 @@ class PlayerScreen extends StatelessWidget {
         padding: const EdgeInsets.fromLTRB(24, 8, 24, 24),
         child: Column(
           children: [
-            _artwork(c, song, side, player.isPlaying),
+            _artwork(c, song.id, index, side, neighborIds, player.isPlaying),
             const SizedBox(height: 28),
             GlassCard(
               padding: const EdgeInsets.fromLTRB(20, 16, 12, 12),
@@ -59,30 +66,38 @@ class PlayerScreen extends StatelessWidget {
                   Row(
                     children: [
                       Expanded(
-                        child: Column(
-                          crossAxisAlignment: CrossAxisAlignment.start,
-                          children: [
-                            Text(
-                              song.title,
-                              maxLines: 1,
-                              overflow: TextOverflow.ellipsis,
-                              style: TextStyle(
-                                fontSize: 22,
-                                fontWeight: FontWeight.w600,
-                                color: c.textPrimary,
+                        child: AnimatedSwitcher(
+                          duration: const Duration(milliseconds: 280),
+                          layoutBuilder: (current, previous) => Stack(
+                            alignment: Alignment.centerLeft,
+                            children: [...previous, if (current != null) current],
+                          ),
+                          child: Column(
+                            key: ValueKey(song.id),
+                            crossAxisAlignment: CrossAxisAlignment.start,
+                            children: [
+                              Text(
+                                song.title,
+                                maxLines: 1,
+                                overflow: TextOverflow.ellipsis,
+                                style: TextStyle(
+                                  fontSize: 22,
+                                  fontWeight: FontWeight.w600,
+                                  color: c.textPrimary,
+                                ),
                               ),
-                            ),
-                            const SizedBox(height: 4),
-                            Text(
-                              song.artistName,
-                              maxLines: 1,
-                              overflow: TextOverflow.ellipsis,
-                              style: TextStyle(
-                                fontSize: 16,
-                                color: c.textSecondary,
+                              const SizedBox(height: 4),
+                              Text(
+                                song.artistName,
+                                maxLines: 1,
+                                overflow: TextOverflow.ellipsis,
+                                style: TextStyle(
+                                  fontSize: 16,
+                                  color: c.textSecondary,
+                                ),
                               ),
-                            ),
-                          ],
+                            ],
+                          ),
                         ),
                       ),
                       IconButton(
@@ -128,7 +143,14 @@ class PlayerScreen extends StatelessWidget {
     );
   }
 
-  Widget _artwork(AeroColors c, SongModel song, double side, bool playing) {
+  Widget _artwork(
+    AeroColors c,
+    int songId,
+    int queueIndex,
+    double side,
+    List<int> neighborIds,
+    bool playing,
+  ) {
     return AnimatedScale(
       scale: playing ? 1.0 : 0.92,
       duration: const Duration(milliseconds: 300),
@@ -145,12 +167,11 @@ class PlayerScreen extends StatelessWidget {
             ),
           ],
         ),
-        child: SongArtwork(
-          id: song.id,
+        child: CoverSwitcher(
+          songId: songId,
+          queueIndex: queueIndex,
           size: side,
-          radius: 26,
-          resolution: 800,
-          iconSize: 72,
+          neighborIds: neighborIds,
         ),
       ),
     );

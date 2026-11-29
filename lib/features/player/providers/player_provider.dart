@@ -7,12 +7,15 @@ import 'package:just_audio/just_audio.dart';
 import 'package:on_audio_query/on_audio_query.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 import '../../../core/utils/song_utils.dart';
+import '../../audio/audio_settings.dart';
 
 class PlayerProvider extends ChangeNotifier {
   static const _queueKey = 'umusic_queue_v1';
   static const _stateKey = 'umusic_playback_v1';
 
   final AudioPlayer _player;
+  final AudioSettings _settings;
+  double _lastVolume = 1.0;
   final Random _random = Random();
   Timer? _ticker;
 
@@ -33,7 +36,7 @@ class PlayerProvider extends ChangeNotifier {
   Stream<Duration> get positionStream => _player.positionStream;
   Stream<Duration?> get durationStream => _player.durationStream;
 
-  PlayerProvider(this._player) {
+  PlayerProvider(this._player, this._settings) {
     _player.playerStateStream.listen((state) {
       final wasPlaying = isPlaying;
       isPlaying = state.playing;
@@ -63,9 +66,39 @@ class PlayerProvider extends ChangeNotifier {
     _ticker = Timer.periodic(const Duration(seconds: 5), (_) {
       if (isPlaying) _savePlayback();
     });
+
+    _player.positionStream.listen(_applyFade);
+    _settings.addListener(_onSettingsChanged);
   }
 
-  // ---------- Metadatos para la notificación ----------
+  // ---------- Fundido entre canciones ----------
+
+  void _onSettingsChanged() => _applyFade(_player.position);
+
+  /// Baja el volumen en los últimos segundos de cada canción y lo sube
+  /// en los primeros de la siguiente.
+  void _applyFade(Duration position) {
+    final fade = _settings.crossfadeSeconds;
+    final total = _player.duration;
+
+    var target = 1.0;
+    if (fade > 0 && total != null && total.inMilliseconds > fade * 2000) {
+      final f = fade * 1000.0;
+      final p = position.inMilliseconds.toDouble();
+      final remaining = total.inMilliseconds - p;
+      final t = min(1.0, min(p / f, remaining / f)).clamp(0.0, 1.0).toDouble();
+      target = t * t; // curva suave
+    }
+
+    if ((target - _lastVolume).abs() >= 0.02 ||
+        (target >= 1.0 && _lastVolume < 1.0) ||
+        (target <= 0.0 && _lastVolume > 0.0)) {
+      _lastVolume = target;
+      _player.setVolume(target);
+    }
+  }
+
+  // ---------- Metadatos para la notificación ---------
 
   MediaItem _mediaItem(SongModel s) {
     final dur = s.duration;
@@ -177,6 +210,7 @@ class PlayerProvider extends ChangeNotifier {
         );
         if (id != _loadId) return;
         await _player.setLoopMode(loopMode);
+        _settings.initEqualizer();
       } on PlayerInterruptedException {
         return;
       } finally {
@@ -224,6 +258,7 @@ class PlayerProvider extends ChangeNotifier {
       notifyListeners();
       _saveQueue();
       _savePlayback();
+      _settings.initEqualizer();
 
       // Sin await: play() solo termina cuando la reproducción se pausa o acaba
       _player.play().catchError((Object e) {
@@ -474,6 +509,7 @@ class PlayerProvider extends ChangeNotifier {
 
   @override
   void dispose() {
+    _settings.removeListener(_onSettingsChanged);
     _ticker?.cancel();
     _player.dispose();
     super.dispose();

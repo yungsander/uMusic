@@ -3,6 +3,7 @@ import 'package:material_ui/material_ui.dart';
 import 'package:provider/provider.dart';
 import 'core/theme/app_theme.dart';
 import 'core/theme/theme_controller.dart';
+import 'features/audio/audio_settings.dart';
 import 'features/collections/providers/playlists_provider.dart';
 import 'features/library/providers/library_provider.dart';
 import 'features/library/screens/library_screen.dart';
@@ -25,17 +26,28 @@ Future<void> main() async {
     ),
   );
 
-  runApp(MusicApp(audioHandler: handler, themeController: themeController));
+  final audioSettings = AudioSettings(handler.equalizer);
+  await audioSettings.load();
+
+  runApp(
+    MusicApp(
+      audioHandler: handler,
+      themeController: themeController,
+      audioSettings: audioSettings,
+    ),
+  );
 }
 
 class MusicApp extends StatelessWidget {
   final UMusicAudioHandler audioHandler;
   final ThemeController themeController;
+  final AudioSettings audioSettings;
 
   const MusicApp({
     super.key,
     required this.audioHandler,
     required this.themeController,
+    required this.audioSettings,
   });
 
   @override
@@ -43,10 +55,11 @@ class MusicApp extends StatelessWidget {
     return MultiProvider(
       providers: [
         ChangeNotifierProvider.value(value: themeController),
+        ChangeNotifierProvider.value(value: audioSettings),
         ChangeNotifierProvider(create: (_) => LibraryProvider()),
         ChangeNotifierProvider(create: (_) => PlaylistsProvider()),
         ChangeNotifierProvider(
-          create: (_) => PlayerProvider(audioHandler.player),
+          create: (_) => PlayerProvider(audioHandler.player, audioSettings),
         ),
       ],
       child: Consumer<ThemeController>(

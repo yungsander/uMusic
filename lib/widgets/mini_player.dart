@@ -73,7 +73,15 @@ class MiniPlayer extends StatelessWidget {
                         horizontal: 12, vertical: 8),
                     child: Row(
                       children: [
-                        SongArtwork(id: song.id, size: 44, radius: 10),
+                        AnimatedSwitcher(
+                          duration: const Duration(milliseconds: 250),
+                          child: SongArtwork(
+                            key: ValueKey(song.id),
+                            id: song.id,
+                            size: 44,
+                            radius: 10,
+                          ),
+                        ),
                         const SizedBox(width: 12),
                         Expanded(
                           child: Column(

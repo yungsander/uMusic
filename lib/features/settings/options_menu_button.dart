@@ -1,11 +1,11 @@
-import 'package:flutter/rendering.dart' show RenderBox;
 import 'package:material_ui/material_ui.dart';
 import 'package:provider/provider.dart';
 import '../../core/theme/app_theme.dart';
 import '../../core/theme/theme_controller.dart';
+import '../audio/audio_settings_screen.dart';
 import '../library/providers/library_provider.dart';
 
-enum _Option { theme, refresh, about }
+enum _Option { theme, audio, refresh, about }
 
 class OptionsMenuButton extends StatelessWidget {
   const OptionsMenuButton({super.key});
@@ -20,6 +20,10 @@ class OptionsMenuButton extends StatelessWidget {
         // Espera a que termine de cerrarse el menú para no salir en la captura
         await Future.delayed(const Duration(milliseconds: 250));
         controller.toggle(origin);
+      case _Option.audio:
+        Navigator.of(context).push(
+          MaterialPageRoute(builder: (_) => const AudioSettingsScreen()),
+        );
       case _Option.refresh:
         final lib = context.read<LibraryProvider>();
         await lib.load();
@@ -78,6 +82,10 @@ class OptionsMenuButton extends StatelessWidget {
             c.isDark ? Icons.light_mode_outlined : Icons.dark_mode_outlined,
             c.isDark ? 'Tema claro' : 'Tema oscuro',
           ),
+        ),
+        PopupMenuItem(
+          value: _Option.audio,
+          child: _item(c, Icons.graphic_eq, 'Audio'),
         ),
         PopupMenuItem(
           value: _Option.refresh,
