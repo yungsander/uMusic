@@ -13,6 +13,9 @@ class GroupScreen extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
+    final lib = context.watch<LibraryProvider>();
+    // Solo las que siguen existiendo (por si se borró alguna)
+    final songs = group.songs.where((s) => lib.hasSong(s.id)).toList();
     final currentId =
         context.select<PlayerProvider, int?>((p) => p.current?.id);
 
@@ -27,12 +30,11 @@ class GroupScreen extends StatelessWidget {
       ),
       body: ListView.builder(
         padding: const EdgeInsets.only(top: 4, bottom: 12),
-        itemCount: group.songs.length,
+        itemCount: songs.length,
         itemBuilder: (_, i) => SongTile(
-          song: group.songs[i],
-          isCurrent: group.songs[i].id == currentId,
-          onTap: () =>
-              context.read<PlayerProvider>().playQueue(group.songs, i),
+          song: songs[i],
+          isCurrent: songs[i].id == currentId,
+          onTap: () => context.read<PlayerProvider>().playQueue(songs, i),
         ),
       ),
       bottomNavigationBar: const MiniPlayer(),

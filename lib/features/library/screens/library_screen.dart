@@ -15,7 +15,9 @@ import '../widgets/group_tile.dart';
 import '../widgets/search_field.dart';
 import '../widgets/song_tile.dart';
 import 'group_screen.dart';
-import '../../../features/settings/theme_toggle_button.dart';
+import '../widgets/sort_button.dart';
+import '../../settings/options_menu_button.dart';
+
 
 class LibraryScreen extends StatefulWidget {
   const LibraryScreen({super.key});
@@ -44,11 +46,17 @@ class _LibraryScreenState extends State<LibraryScreen> {
 
     return AeroScaffold(
       appBar: AppBar(
+        centerTitle: true,
+        leading: const OptionsMenuButton(),
         title: const Text(
-          'Mi música',
-          style: TextStyle(fontWeight: FontWeight.w600),
+          'uMusic',
+          style: TextStyle(
+            fontSize: 22,
+            fontWeight: FontWeight.w700,
+            letterSpacing: 0.4,
+          ),
         ),
-        actions: const [ThemeToggleButton()],
+        actions: const [SortButton()],
       ),
       body: Column(
         children: [

@@ -84,6 +84,15 @@ class PlaylistsProvider extends ChangeNotifier {
     _save();
   }
 
+  void forgetSong(int songId) {
+    _favorites.remove(songId);
+    for (final p in _playlists) {
+      p.songIds.remove(songId);
+    }
+    notifyListeners();
+    _save();
+  }
+
   void deletePlaylist(String id) {
     _playlists.removeWhere((p) => p.id == id);
     notifyListeners();

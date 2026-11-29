@@ -437,6 +437,41 @@ class PlayerProvider extends ChangeNotifier {
     }
   }
 
+  Future<void> handleDeleted(int songId) async {
+    _original.removeWhere((s) => s.id == songId);
+
+    final index = _queue.indexWhere((s) => s.id == songId);
+    if (index < 0) return;
+
+    // Era lo único que había en la cola
+    if (_queue.length == 1) {
+      _loadId++;
+      _loading = false;
+      try {
+        await _player.stop();
+      } catch (e) {
+        debugPrint('Error al detener: $e');
+      }
+      _queue = [];
+      _original = [];
+      current = null;
+      notifyListeners();
+      _saveQueue();
+      return;
+    }
+
+    // Si es la que suena, pasa primero a otra
+    if (index == _player.currentIndex) {
+      final target = index < _queue.length - 1 ? index + 1 : index - 1;
+      try {
+        await _player.seek(Duration.zero, index: target);
+      } catch (e) {
+        debugPrint('Error al saltar de canción: $e');
+      }
+    }
+    await removeFromQueue(index);
+  }
+
   @override
   void dispose() {
     _ticker?.cancel();

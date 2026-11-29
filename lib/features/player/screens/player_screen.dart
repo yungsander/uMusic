@@ -43,13 +43,6 @@ class PlayerScreen extends StatelessWidget {
             icon: const Icon(Icons.playlist_add),
             onPressed: () => showPlaylistPicker(context, song),
           ),
-          IconButton(
-            tooltip: 'Cola de reproducción',
-            icon: const Icon(Icons.queue_music),
-            onPressed: () => Navigator.of(context).push(
-              MaterialPageRoute(builder: (_) => const QueueScreen()),
-            ),
-          ),
         ],
       ),
       body: SingleChildScrollView(
@@ -117,6 +110,16 @@ class PlayerScreen extends StatelessWidget {
                   const SizedBox(height: 8),
                   _controls(c, player),
                 ],
+              ),
+            ),
+            const SizedBox(height: 16),
+            // Botón de la cola: abajo a la derecha, con el mismo vidrio del panel
+            Align(
+              alignment: Alignment.centerRight,
+              child: _QueueButton(
+                onTap: () => Navigator.of(context).push(
+                  MaterialPageRoute(builder: (_) => const QueueScreen()),
+                ),
               ),
             ),
           ],
@@ -210,6 +213,36 @@ class PlayerScreen extends StatelessWidget {
             onPressed: player.cycleLoop,
           ),
         ],
+      ),
+    );
+  }
+}
+
+/// Botón de vidrio para abrir la cola de reproducción.
+class _QueueButton extends StatelessWidget {
+  final VoidCallback onTap;
+  const _QueueButton({required this.onTap});
+
+  @override
+  Widget build(BuildContext context) {
+    final c = context.aero;
+
+    return Tooltip(
+      message: 'Cola de reproducción',
+      child: GlassCard(
+        padding: EdgeInsets.zero,
+        radius: 22,
+        child: Material(
+          type: MaterialType.transparency,
+          child: InkWell(
+            onTap: onTap,
+            child: SizedBox(
+              width: 60,
+              height: 60,
+              child: Icon(Icons.queue_music, size: 26, color: c.textPrimary),
+            ),
+          ),
+        ),
       ),
     );
   }

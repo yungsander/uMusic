@@ -63,7 +63,6 @@ class _QueueScreenState extends State<QueueScreen> {
           ? const Center(child: Text('La cola está vacía'))
           : ReorderableListView.builder(
               scrollController: _scroll,
-              itemExtent: _itemHeight,
               buildDefaultDragHandles: false,
               padding: const EdgeInsets.only(top: 4, bottom: 16),
               proxyDecorator: (child, index, animation) =>
@@ -157,25 +156,30 @@ class _QueueTile extends StatelessWidget {
       ),
     );
 
-    return Padding(
+    final content = Padding(
       padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 5),
-      child: isCurrent
-          ? tile
-          : Dismissible(
-              key: ValueKey('dismiss-${song.id}'),
-              direction: DismissDirection.startToEnd,
-              onDismissed: (_) => onRemove?.call(),
-              background: Container(
-                alignment: Alignment.centerLeft,
-                padding: const EdgeInsets.only(left: 24),
-                decoration: BoxDecoration(
-                  color: const Color(0x40E53935),
-                  borderRadius: BorderRadius.circular(22),
-                ),
-                child: Icon(Icons.delete_outline, color: c.textPrimary),
-              ),
-              child: tile,
-            ),
+      child: tile,
+    );
+
+    if (isCurrent) return content;
+
+    return Dismissible(
+      key: ValueKey('dismiss-${song.id}'),
+      direction: DismissDirection.startToEnd,
+      movementDuration: const Duration(milliseconds: 220),
+      resizeDuration: const Duration(milliseconds: 260),
+      onDismissed: (_) => onRemove?.call(),
+      background: Container(
+        margin: const EdgeInsets.symmetric(horizontal: 14, vertical: 5),
+        alignment: Alignment.centerLeft,
+        padding: const EdgeInsets.only(left: 24),
+        decoration: BoxDecoration(
+          color: const Color(0x40E53935),
+          borderRadius: BorderRadius.circular(22),
+        ),
+        child: Icon(Icons.delete_outline, color: c.textPrimary),
+      ),
+      child: content,
     );
   }
 }

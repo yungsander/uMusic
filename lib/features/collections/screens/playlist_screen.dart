@@ -78,7 +78,6 @@ class PlaylistScreen extends StatelessWidget {
                 Expanded(
                   child: ReorderableListView.builder(
                     buildDefaultDragHandles: false,
-                    itemExtent: 76,
                     padding: const EdgeInsets.only(top: 4, bottom: 12),
                     proxyDecorator: (child, index, animation) => Material(
                       type: MaterialType.transparency,
@@ -97,6 +96,8 @@ class PlaylistScreen extends StatelessWidget {
                       return Dismissible(
                         key: ValueKey('pl-${playlist.id}-${song.id}'),
                         direction: DismissDirection.startToEnd,
+                        movementDuration: const Duration(milliseconds: 220),
+                        resizeDuration: const Duration(milliseconds: 260),
                         onDismissed: (_) => collections.removeFromPlaylist(
                           playlist.id,
                           song.id,
