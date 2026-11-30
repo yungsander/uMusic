@@ -8,6 +8,7 @@ import 'package:on_audio_query/on_audio_query.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 import '../../../core/utils/song_utils.dart';
 import '../../audio/audio_settings.dart';
+import '../services/crossfade_engine.dart';
 
 class PlayerProvider extends ChangeNotifier {
   static const _queueKey = 'umusic_queue_v1';
@@ -15,9 +16,14 @@ class PlayerProvider extends ChangeNotifier {
 
   final AudioPlayer _player;
   final AudioSettings _settings;
-  double _lastVolume = 1.0;
   final Random _random = Random();
+  late final CrossfadeEngine _engine;
   Timer? _ticker;
+
+  // Para el fundido simple y para detectar cambios en los ajustes
+  double _lastVolume = 1.0;
+  int _lastFadeSeconds = 0;
+  bool _lastOverlap = true;
 
   List<SongModel> _queue = [];
   List<SongModel> _original = [];
@@ -37,12 +43,27 @@ class PlayerProvider extends ChangeNotifier {
   Stream<Duration?> get durationStream => _player.durationStream;
 
   PlayerProvider(this._player, this._settings) {
+    _lastFadeSeconds = _settings.crossfadeSeconds;
+    _lastOverlap = _settings.crossfadeOverlap;
+
+    _engine = CrossfadeEngine(
+      main: _player,
+      settings: _settings,
+      currentSong: () => current,
+      buildSource: _source,
+      canAdvance: () =>
+          !_loading && !_busy && loopMode != LoopMode.one && _player.hasNext,
+    );
+
     _player.playerStateStream.listen((state) {
       final wasPlaying = isPlaying;
       isPlaying = state.playing;
       notifyListeners();
-      // Al pausar se guarda el punto exacto
-      if (wasPlaying && !state.playing) _savePlayback();
+      if (wasPlaying && !state.playing) {
+        // Si estaba mezclando, la mezcla se corta al pausar
+        unawaited(_engine.cancel());
+        _savePlayback();
+      }
     });
 
     _player.currentIndexStream.listen((index) {
@@ -53,6 +74,7 @@ class PlayerProvider extends ChangeNotifier {
       current = _queue[index];
       notifyListeners();
       _savePlayback();
+      _engine.reset(); // no hace nada si el cambio lo provocó la mezcla
     });
 
     _player.playbackEventStream.listen(
@@ -67,13 +89,31 @@ class PlayerProvider extends ChangeNotifier {
       if (isPlaying) _savePlayback();
     });
 
-    _player.positionStream.listen(_applyFade);
+    // Crossfade: mezcla real o fundido simple, según el ajuste
+    _player.positionStream.listen((position) {
+      if (_settings.crossfadeOverlap) {
+        _engine.onPosition(position);
+      } else {
+        _applyFade(position);
+      }
+    });
     _settings.addListener(_onSettingsChanged);
   }
 
-  // ---------- Fundido entre canciones ----------
+  // ---------- Fundido simple (cuando no se superponen) ----------
 
-  void _onSettingsChanged() => _applyFade(_player.position);
+  void _onSettingsChanged() {
+    final changed = _settings.crossfadeSeconds != _lastFadeSeconds ||
+        _settings.crossfadeOverlap != _lastOverlap;
+    if (!changed) return;
+    _lastFadeSeconds = _settings.crossfadeSeconds;
+    _lastOverlap = _settings.crossfadeOverlap;
+
+    // Vuelve el volumen a 1 y descarta lo que estaba preparado
+    unawaited(_engine.cancel());
+    _lastVolume = 1.0;
+    if (!_settings.crossfadeOverlap) _applyFade(_player.position);
+  }
 
   /// Baja el volumen en los últimos segundos de cada canción y lo sube
   /// en los primeros de la siguiente.
@@ -98,7 +138,7 @@ class PlayerProvider extends ChangeNotifier {
     }
   }
 
-  // ---------- Metadatos para la notificación ---------
+  // ---------- Metadatos para la notificación ----------
 
   MediaItem _mediaItem(SongModel s) {
     final dur = s.duration;
@@ -225,6 +265,7 @@ class PlayerProvider extends ChangeNotifier {
   // ---------- Reproducción ----------
 
   Future<void> playQueue(List<SongModel> songs, int index) async {
+    unawaited(_engine.cancel());
     final id = ++_loadId;
     _loading = true;
 
@@ -281,9 +322,21 @@ class PlayerProvider extends ChangeNotifier {
   }
 
   void togglePlay() => isPlaying ? _player.pause() : _player.play();
-  Future<void> next() => _player.seekToNext();
-  Future<void> previous() => _player.seekToPrevious();
-  Future<void> seek(Duration position) => _player.seek(position);
+
+  Future<void> next() async {
+    await _engine.cancel();
+    await _player.seekToNext();
+  }
+
+  Future<void> previous() async {
+    await _engine.cancel();
+    await _player.seekToPrevious();
+  }
+
+  Future<void> seek(Duration position) async {
+    await _engine.cancel();
+    await _player.seek(position);
+  }
 
   // ---------- Aleatorio y repetición ----------
 
@@ -359,6 +412,7 @@ class PlayerProvider extends ChangeNotifier {
   /// Salta a una canción de la cola.
   Future<void> playAt(int index) async {
     if (index < 0 || index >= _queue.length) return;
+    await _engine.cancel();
     current = _queue[index];
     notifyListeners();
     await _player.seek(Duration.zero, index: index);
@@ -472,7 +526,9 @@ class PlayerProvider extends ChangeNotifier {
     }
   }
 
+  /// Limpia la cola cuando una canción se borró del dispositivo.
   Future<void> handleDeleted(int songId) async {
+    await _engine.cancel();
     _original.removeWhere((s) => s.id == songId);
 
     final index = _queue.indexWhere((s) => s.id == songId);
@@ -511,6 +567,7 @@ class PlayerProvider extends ChangeNotifier {
   void dispose() {
     _settings.removeListener(_onSettingsChanged);
     _ticker?.cancel();
+    _engine.dispose();
     _player.dispose();
     super.dispose();
   }

@@ -4,7 +4,7 @@ import 'package:flutter/foundation.dart';
 import 'package:just_audio/just_audio.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 
-/// Ajustes de audio: fundido entre canciones y ecualizador.
+/// Ajustes de audio: crossfade y ecualizador.
 class AudioSettings extends ChangeNotifier {
   static const _storageKey = 'umusic_audio_v1';
   static const maxCrossfade = 12;
@@ -14,6 +14,11 @@ class AudioSettings extends ChangeNotifier {
   AudioSettings(this.equalizer);
 
   int crossfadeSeconds = 0;
+
+  /// true: mezcla real (las canciones se superponen).
+  /// false: fundido simple (baja y sube).
+  bool crossfadeOverlap = true;
+
   bool eqEnabled = false;
   List<double> _savedGains = [];
 
@@ -27,6 +32,9 @@ class AudioSettings extends ChangeNotifier {
   /// Solo está disponible cuando ya se cargó alguna canción.
   AndroidEqualizerParameters? get equalizerParams => _params;
 
+  /// Ganancia actual de cada banda, o null si el ecualizador aún no existe.
+  List<double>? currentGains() => _params?.bands.map((b) => b.gain).toList();
+
   Future<void> load() async {
     try {
       final prefs = await SharedPreferences.getInstance();
@@ -35,6 +43,7 @@ class AudioSettings extends ChangeNotifier {
       final data = jsonDecode(raw) as Map<String, dynamic>;
       crossfadeSeconds =
           ((data['crossfade'] as int?) ?? 0).clamp(0, maxCrossfade).toInt();
+      crossfadeOverlap = data['overlap'] as bool? ?? true;
       eqEnabled = data['eqEnabled'] as bool? ?? false;
       _savedGains = ((data['gains'] as List?) ?? [])
           .map((e) => (e as num).toDouble())
@@ -53,6 +62,7 @@ class AudioSettings extends ChangeNotifier {
         _storageKey,
         jsonEncode({
           'crossfade': crossfadeSeconds,
+          'overlap': crossfadeOverlap,
           'eqEnabled': eqEnabled,
           'gains': _savedGains,
         }),
@@ -62,12 +72,18 @@ class AudioSettings extends ChangeNotifier {
     }
   }
 
-  // ---------- Fundido entre canciones ----------
+  // ---------- Crossfade ----------
 
   void setCrossfade(int seconds, {bool persist = true}) {
     crossfadeSeconds = seconds.clamp(0, maxCrossfade).toInt();
     notifyListeners();
     if (persist) _save();
+  }
+
+  void setCrossfadeOverlap(bool value) {
+    crossfadeOverlap = value;
+    notifyListeners();
+    _save();
   }
 
   // ---------- Ecualizador ----------

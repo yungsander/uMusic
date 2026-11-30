@@ -58,6 +58,7 @@ class _CrossfadeCard extends StatelessWidget {
     final c = context.aero;
     final settings = context.watch<AudioSettings>();
     final seconds = settings.crossfadeSeconds;
+    final overlap = settings.crossfadeOverlap;
 
     return GlassCard(
       blur: false,
@@ -90,7 +91,9 @@ class _CrossfadeCard extends StatelessWidget {
           ),
           const SizedBox(height: 6),
           Text(
-            'Al final de cada canción el volumen baja, y la siguiente entra subiendo.',
+            overlap
+                ? 'La canción siguiente empieza mientras termina la actual.'
+                : 'Al final de cada canción el volumen baja, y la siguiente entra subiendo.',
             style: TextStyle(fontSize: 13, color: c.textSecondary),
           ),
           SliderTheme(
@@ -103,6 +106,35 @@ class _CrossfadeCard extends StatelessWidget {
               onChanged: (v) => settings.setCrossfade(v.round(), persist: false),
               onChangeEnd: (_) => settings.save(),
             ),
+          ),
+          const Divider(height: 24),
+          Row(
+            children: [
+              Expanded(
+                child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: [
+                    Text(
+                      'Superponer canciones',
+                      style: TextStyle(
+                        fontSize: 16,
+                        fontWeight: FontWeight.w600,
+                        color: c.textPrimary,
+                      ),
+                    ),
+                    const SizedBox(height: 2),
+                    Text(
+                      'Experimental. Si notas cortes o ruidos, desactívalo para usar el fundido simple.',
+                      style: TextStyle(fontSize: 12.5, color: c.textSecondary),
+                    ),
+                  ],
+                ),
+              ),
+              Switch(
+                value: overlap,
+                onChanged: settings.setCrossfadeOverlap,
+              ),
+            ],
           ),
         ],
       ),
