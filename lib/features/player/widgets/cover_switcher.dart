@@ -1,5 +1,4 @@
 import 'package:flutter/foundation.dart' show listEquals;
-import 'package:flutter/painting.dart' show MemoryImage, ResizeImage;
 import 'package:material_ui/material_ui.dart';
 import '../../../widgets/song_artwork.dart';
 

@@ -70,7 +70,7 @@ class PlayerScreen extends StatelessWidget {
                           duration: const Duration(milliseconds: 280),
                           layoutBuilder: (current, previous) => Stack(
                             alignment: Alignment.centerLeft,
-                            children: [...previous, if (current != null) current],
+                            children: [...previous, ?current],
                           ),
                           child: Column(
                             key: ValueKey(song.id),
