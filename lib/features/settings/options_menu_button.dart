@@ -18,7 +18,9 @@ class OptionsMenuButton extends StatelessWidget {
         final origin = box.localToGlobal(box.size.center(Offset.zero));
         final controller = context.read<ThemeController>();
         // Espera a que termine de cerrarse el menú para no salir en la captura
-        await Future.delayed(const Duration(milliseconds: 250));
+        await Future.delayed(const Duration(milliseconds: 450));
+        // Un cuadro más, para asegurarse de que el menú ya no esté en pantalla
+        await WidgetsBinding.instance.endOfFrame;
         controller.toggle(origin);
       case _Option.audio:
         Navigator.of(context).push(
