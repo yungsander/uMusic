@@ -65,5 +65,5 @@
 ---
 
 <div align="center">
-  Desarrollado con 💙 por <a href="[https://github.com](https://github.com/yungsander)">@yungsander</a>
+  Desarrollado con 💙 por <a href="https://github.com/yungsander">@yungdresan</a>
 </div>
