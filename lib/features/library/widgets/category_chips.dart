@@ -13,6 +13,7 @@ class CategoryChips extends StatelessWidget {
     LibraryTab.albums: 'Álbumes',
     LibraryTab.artists: 'Artistas',
     LibraryTab.genres: 'Géneros',
+    LibraryTab.folders: 'Carpetas',
   };
 
   @override

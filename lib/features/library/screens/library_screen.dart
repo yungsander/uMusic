@@ -121,6 +121,7 @@ class _LibraryScreenState extends State<LibraryScreen> {
         return _favoritesView(lib, currentId);
       case LibraryTab.playlists:
         return _playlistsView(lib);
+      case LibraryTab.folders:
       case LibraryTab.albums:
       case LibraryTab.artists:
       case LibraryTab.genres:

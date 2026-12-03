@@ -7,7 +7,7 @@ import 'package:shared_preferences/shared_preferences.dart';
 import '../../../core/utils/text_utils.dart';
 import '../models/song_sort.dart';
 
-enum LibraryTab { songs, favorites, playlists, albums, artists, genres }
+enum LibraryTab { songs, favorites, playlists, albums, artists, genres, folders }
 
 class SongGroup {
   final String name;
@@ -252,6 +252,7 @@ class LibraryProvider extends ChangeNotifier {
   // ---------- Grupos y filtro ----------
 
   void _buildGroups() {
+    _groups[LibraryTab.folders] = _buildFolderGroups();
     _groups[LibraryTab.albums] = _groupBy(
       (s) => _clean(s.album, 'Álbum desconocido'),
       sortSongs: (a, b) => (a.track ?? 0).compareTo(b.track ?? 0),
@@ -260,6 +261,33 @@ class LibraryProvider extends ChangeNotifier {
         _groupBy((s) => _clean(s.artist, 'Artista desconocido'));
     _groups[LibraryTab.genres] =
         _groupBy((s) => _clean(s.genre, 'Sin género'));
+  }
+
+  List<SongGroup> _buildFolderGroups() {
+    final byDir = <String, List<SongModel>>{};
+    for (final s in songs) {
+      final path = s.data.replaceAll('\\', '/');
+      final lastSlash = path.lastIndexOf('/');
+      final dir = lastSlash > 0 ? path.substring(0, lastSlash) : '';
+      byDir.putIfAbsent(dir, () => []).add(s);
+    }
+
+    final groups = <SongGroup>[];
+    for (final entry in byDir.entries) {
+      final list = entry.value..sort(_cTitle);
+      groups.add(SongGroup(_folderName(entry.key), list));
+    }
+
+    groups.sort((a, b) => normalize(a.name).compareTo(normalize(b.name)));
+    return groups;
+  }
+
+  String _folderName(String dirPath) {
+    if (dirPath.isEmpty) return 'Sin carpeta';
+    final slash = dirPath.lastIndexOf('/');
+    final name = slash >= 0 ? dirPath.substring(slash + 1) : dirPath;
+    if (name.isEmpty || name == '0') return 'Almacenamiento interno';
+    return name;
   }
 
   List<SongGroup> _groupBy(
