@@ -8,12 +8,20 @@ import '../../collections/providers/playlists_provider.dart';
 import '../../collections/widgets/song_options_sheet.dart';
 import '../providers/player_provider.dart';
 import '../widgets/cover_switcher.dart';
+import '../widgets/lyrics_panel.dart';
 import '../widgets/progress_bar.dart';
 import '../widgets/sleep_timer_sheet.dart';
 import 'queue_screen.dart';
 
-class PlayerScreen extends StatelessWidget {
+class PlayerScreen extends StatefulWidget {
   const PlayerScreen({super.key});
+
+  @override
+  State<PlayerScreen> createState() => _PlayerScreenState();
+}
+
+class _PlayerScreenState extends State<PlayerScreen> {
+  bool _showLyrics = false;
 
   @override
   Widget build(BuildContext context) {
@@ -54,10 +62,52 @@ class PlayerScreen extends StatelessWidget {
         ],
       ),
       body: SingleChildScrollView(
+        physics: const ClampingScrollPhysics(),
         padding: const EdgeInsets.fromLTRB(24, 8, 24, 24),
         child: Column(
           children: [
-            _artwork(c, song.id, index, side, neighborIds, player.isPlaying),
+            // Caja fija exacta con transición suave de escala y desvanecimiento
+            SizedBox.square(
+              dimension: side,
+              child: AnimatedSwitcher(
+                duration: const Duration(milliseconds: 420),
+                reverseDuration: const Duration(milliseconds: 360),
+                switchInCurve: Curves.easeOutCubic,
+                switchOutCurve: Curves.easeInCubic,
+                transitionBuilder: (child, animation) {
+                  final scale = Tween<double>(
+                    begin: 0.95,
+                    end: 1.0,
+                  ).animate(animation);
+                  return FadeTransition(
+                    opacity: animation,
+                    child: ScaleTransition(
+                      scale: scale,
+                      child: child,
+                    ),
+                  );
+                },
+                child: _showLyrics
+                    ? LyricsPanel(
+                        key: const ValueKey('lyrics'),
+                        song: song,
+                        side: side,
+                        onClose: () => setState(() => _showLyrics = false),
+                      )
+                    : GestureDetector(
+                        key: const ValueKey('artwork'),
+                        onTap: () => setState(() => _showLyrics = true),
+                        child: _artwork(
+                          c,
+                          song.id,
+                          index,
+                          side,
+                          neighborIds,
+                          player.isPlaying,
+                        ),
+                      ),
+              ),
+            ),
             const SizedBox(height: 28),
             GlassCard(
               padding: const EdgeInsets.fromLTRB(20, 16, 12, 12),
@@ -129,10 +179,15 @@ class PlayerScreen extends StatelessWidget {
               ),
             ),
             const SizedBox(height: 16),
-            // Botones inferiores: temporizador de apagado y cola de reproducción
+            // Botones inferiores: letras, temporizador de apagado y cola
             Row(
               mainAxisAlignment: MainAxisAlignment.end,
               children: [
+                _LyricsButton(
+                  active: _showLyrics,
+                  onTap: () => setState(() => _showLyrics = !_showLyrics),
+                ),
+                const SizedBox(width: 12),
                 _SleepTimerButton(
                   player: player,
                   onTap: () => showSleepTimerSheet(context),
@@ -164,9 +219,10 @@ class PlayerScreen extends StatelessWidget {
       duration: const Duration(milliseconds: 300),
       curve: Curves.easeOutBack,
       child: Container(
+        width: side,
+        height: side,
         decoration: BoxDecoration(
           borderRadius: BorderRadius.circular(28),
-          border: Border.all(color: c.border, width: 2),
           boxShadow: [
             BoxShadow(
               color: c.shadowStrong,
@@ -175,11 +231,18 @@ class PlayerScreen extends StatelessWidget {
             ),
           ],
         ),
-        child: CoverSwitcher(
-          songId: songId,
-          queueIndex: queueIndex,
-          size: side,
-          neighborIds: neighborIds,
+        foregroundDecoration: BoxDecoration(
+          borderRadius: BorderRadius.circular(28),
+          border: Border.all(color: c.border, width: 2),
+        ),
+        child: ClipRRect(
+          borderRadius: BorderRadius.circular(28),
+          child: CoverSwitcher(
+            songId: songId,
+            queueIndex: queueIndex,
+            size: side,
+            neighborIds: neighborIds,
+          ),
         ),
       ),
     );
@@ -242,6 +305,45 @@ class PlayerScreen extends StatelessWidget {
             onPressed: player.cycleLoop,
           ),
         ],
+      ),
+    );
+  }
+}
+
+/// Botón de vidrio para mostrar u ocultar la letra sincronizada.
+class _LyricsButton extends StatelessWidget {
+  final bool active;
+  final VoidCallback onTap;
+
+  const _LyricsButton({
+    required this.active,
+    required this.onTap,
+  });
+
+  @override
+  Widget build(BuildContext context) {
+    final c = context.aero;
+
+    return Tooltip(
+      message: 'Letra',
+      child: GlassCard(
+        padding: EdgeInsets.zero,
+        radius: 22,
+        child: Material(
+          type: MaterialType.transparency,
+          child: InkWell(
+            onTap: onTap,
+            child: SizedBox(
+              width: 60,
+              height: 60,
+              child: Icon(
+                active ? Icons.lyrics_rounded : Icons.lyrics_outlined,
+                size: 24,
+                color: active ? c.primary : c.textPrimary,
+              ),
+            ),
+          ),
+        ),
       ),
     );
   }
