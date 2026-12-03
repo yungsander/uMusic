@@ -4,8 +4,9 @@ import '../../core/theme/app_theme.dart';
 import '../../core/theme/theme_controller.dart';
 import '../audio/audio_settings_screen.dart';
 import '../library/providers/library_provider.dart';
+import 'settings_screen.dart';
 
-enum _Option { theme, audio, refresh, about }
+enum _Option { theme, audio, settings, refresh, about }
 
 class OptionsMenuButton extends StatelessWidget {
   const OptionsMenuButton({super.key});
@@ -25,6 +26,10 @@ class OptionsMenuButton extends StatelessWidget {
       case _Option.audio:
         Navigator.of(context).push(
           MaterialPageRoute(builder: (_) => const AudioSettingsScreen()),
+        );
+      case _Option.settings:
+        Navigator.of(context).push(
+          MaterialPageRoute(builder: (_) => const SettingsScreen()),
         );
       case _Option.refresh:
         final lib = context.read<LibraryProvider>();
@@ -88,6 +93,10 @@ class OptionsMenuButton extends StatelessWidget {
         PopupMenuItem(
           value: _Option.audio,
           child: _item(c, Icons.graphic_eq, 'Audio'),
+        ),
+        PopupMenuItem(
+          value: _Option.settings,
+          child: _item(c, Icons.settings_outlined, 'Ajustes'),
         ),
         PopupMenuItem(
           value: _Option.refresh,

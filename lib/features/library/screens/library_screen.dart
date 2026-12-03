@@ -17,7 +17,7 @@ import '../widgets/song_tile.dart';
 import 'group_screen.dart';
 import '../widgets/sort_button.dart';
 import '../../settings/options_menu_button.dart';
-
+import '../../settings/settings_screen.dart';
 
 class LibraryScreen extends StatefulWidget {
   const LibraryScreen({super.key});
@@ -111,6 +111,35 @@ class _LibraryScreenState extends State<LibraryScreen> {
       );
     }
     if (lib.songs.isEmpty) {
+      if (lib.totalDetectedSongs > 0) {
+        return Center(
+          child: Padding(
+            padding: const EdgeInsets.all(24),
+            child: Column(
+              mainAxisSize: MainAxisSize.min,
+              children: [
+                Text(
+                  'Todas las carpetas de música están ocultas',
+                  textAlign: TextAlign.center,
+                  style: TextStyle(
+                    fontSize: 15,
+                    color: context.aero.textSecondary,
+                  ),
+                ),
+                const SizedBox(height: 12),
+                FilledButton(
+                  onPressed: () => Navigator.of(context).push(
+                    MaterialPageRoute(
+                      builder: (_) => const SettingsScreen(),
+                    ),
+                  ),
+                  child: const Text('Configurar carpetas'),
+                ),
+              ],
+            ),
+          ),
+        );
+      }
       return _message('No se encontraron canciones');
     }
 

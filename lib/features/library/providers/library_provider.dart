@@ -7,7 +7,7 @@ import 'package:shared_preferences/shared_preferences.dart';
 import '../../../core/utils/text_utils.dart';
 import '../models/song_sort.dart';
 
-enum LibraryTab { songs, favorites, playlists, albums, artists, genres, folders }
+enum LibraryTab { songs, favorites, playlists, folders, albums, artists, genres }
 
 class SongGroup {
   final String name;
@@ -15,17 +15,45 @@ class SongGroup {
   const SongGroup(this.name, this.songs);
 }
 
+class FolderEntry {
+  final String path;
+  final String name;
+  final String displayPath;
+  final int songCount;
+  final bool isIncluded;
+
+  const FolderEntry({
+    required this.path,
+    required this.name,
+    required this.displayPath,
+    required this.songCount,
+    required this.isIncluded,
+  });
+}
+
 class LibraryProvider extends ChangeNotifier {
   static const _sortPrefKey = 'umusic_sort_v1';
   static const _last = '\uffff'; // los valores desconocidos quedan al final
+  static const _prefExcludedFolders = 'excluded_folders';
+  static const _prefIgnoreShort = 'ignore_short_audio';
 
   final OnAudioQuery _query = OnAudioQuery();
+
+  List<SongModel> _allSongs = [];
+  Set<String> _excludedFolders = {};
+  bool _ignoreShortAudio = true;
 
   List<SongModel> songs = [];
   List<SongModel> visibleSongs = [];
   List<SongGroup> visibleGroups = [];
   bool loading = true;
   bool permissionDenied = false;
+
+  bool get ignoreShortAudio => _ignoreShortAudio;
+
+  int get totalDetectedSongs => _ignoreShortAudio
+      ? _allSongs.where((s) => (s.duration ?? 0) > 30000).length
+      : _allSongs.length;
 
   LibraryTab tab = LibraryTab.songs;
   String query = '';
@@ -73,6 +101,103 @@ class LibraryProvider extends ChangeNotifier {
     }
   }
 
+  /// Todas las carpetas con audio en el teléfono (incluidas las ocultas).
+  List<FolderEntry> get allFolders {
+    final counts = <String, int>{};
+    for (final s in _allSongs) {
+      if (_ignoreShortAudio && (s.duration ?? 0) <= 30000) continue;
+      final dir = _dirOf(s.data);
+      counts[dir] = (counts[dir] ?? 0) + 1;
+    }
+
+    final list = counts.entries.map((e) {
+      return FolderEntry(
+        path: e.key,
+        name: _folderName(e.key),
+        displayPath: _displayPath(e.key),
+        songCount: e.value,
+        isIncluded: !_excludedFolders.contains(e.key),
+      );
+    }).toList();
+
+    list.sort((a, b) => normalize(a.name).compareTo(normalize(b.name)));
+    return list;
+  }
+
+  Future<void> _loadFilterPrefs() async {
+    try {
+      final prefs = await SharedPreferences.getInstance();
+      _excludedFolders =
+          (prefs.getStringList(_prefExcludedFolders) ?? const []).toSet();
+      _ignoreShortAudio = prefs.getBool(_prefIgnoreShort) ?? true;
+    } catch (e) {
+      debugPrint('Error al cargar filtros de carpetas: $e');
+    }
+  }
+
+  void _applyFilters() {
+    songs = _allSongs.where((s) {
+      if (_excludedFolders.contains(_dirOf(s.data))) return false;
+      if (_ignoreShortAudio && (s.duration ?? 0) <= 30000) return false;
+      return true;
+    }).toList();
+  }
+
+  void _rebuildLibrary() {
+    _applyFilters();
+    _buildIndex();
+    _resort();
+    _buildGroups();
+    _applyFilter();
+  }
+
+  Future<void> toggleFolder(String folderPath) async {
+    if (_excludedFolders.contains(folderPath)) {
+      _excludedFolders.remove(folderPath);
+    } else {
+      _excludedFolders.add(folderPath);
+    }
+    final prefs = await SharedPreferences.getInstance();
+    await prefs.setStringList(
+      _prefExcludedFolders,
+      _excludedFolders.toList(),
+    );
+    _rebuildLibrary();
+    notifyListeners();
+  }
+
+  Future<void> setExcludedFolders(Set<String> paths) async {
+    _excludedFolders = Set<String>.from(paths);
+    final prefs = await SharedPreferences.getInstance();
+    await prefs.setStringList(
+      _prefExcludedFolders,
+      _excludedFolders.toList(),
+    );
+    _rebuildLibrary();
+    notifyListeners();
+  }
+
+  Future<void> setIgnoreShortAudio(bool value) async {
+    _ignoreShortAudio = value;
+    final prefs = await SharedPreferences.getInstance();
+    await prefs.setBool(_prefIgnoreShort, value);
+    _rebuildLibrary();
+    notifyListeners();
+  }
+
+  static String _dirOf(String filePath) {
+    final path = filePath.replaceAll('\\', '/');
+    final lastSlash = path.lastIndexOf('/');
+    return lastSlash > 0 ? path.substring(0, lastSlash) : '';
+  }
+
+  static String _displayPath(String dirPath) {
+    const prefix = '/storage/emulated/0/';
+    if (dirPath.startsWith(prefix)) return dirPath.substring(prefix.length);
+    if (dirPath == '/storage/emulated/0') return 'Almacenamiento interno';
+    return dirPath.isEmpty ? 'Sin carpeta' : dirPath;
+  }
+
   Future<void> _restoreSort() async {
     try {
       final prefs = await SharedPreferences.getInstance();
@@ -112,11 +237,8 @@ class LibraryProvider extends ChangeNotifier {
 
   /// Quita una canción de la biblioteca (por ejemplo, tras borrarla del teléfono).
   void removeSong(int id) {
-    songs.removeWhere((s) => s.id == id);
-    _buildIndex();
-    _resort();
-    _buildGroups();
-    _applyFilter();
+    _allSongs.removeWhere((s) => s.id == id);
+    _rebuildLibrary();
     notifyListeners();
   }
 
@@ -133,20 +255,16 @@ class LibraryProvider extends ChangeNotifier {
       }
 
       await _requestNotificationPermission();
+      await _loadFilterPrefs();
 
-      final result = await _query.querySongs(
+      _allSongs = await _query.querySongs(
         sortType: SongSortType.TITLE,
         orderType: OrderType.ASC_OR_SMALLER,
         uriType: UriType.EXTERNAL,
         ignoreCase: true,
       );
 
-      // Descarta audios muy cortos (tonos, notas de voz)
-      songs = result.where((s) => (s.duration ?? 0) > 30000).toList();
-      _buildIndex();
-      _resort();
-      _buildGroups();
-      _applyFilter();
+      _rebuildLibrary();
     } catch (e) {
       debugPrint('Error al cargar la biblioteca: $e');
     } finally {
