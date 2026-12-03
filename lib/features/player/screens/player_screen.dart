@@ -9,6 +9,7 @@ import '../../collections/widgets/song_options_sheet.dart';
 import '../providers/player_provider.dart';
 import '../widgets/cover_switcher.dart';
 import '../widgets/progress_bar.dart';
+import '../widgets/sleep_timer_sheet.dart';
 import 'queue_screen.dart';
 
 class PlayerScreen extends StatelessWidget {
@@ -128,14 +129,21 @@ class PlayerScreen extends StatelessWidget {
               ),
             ),
             const SizedBox(height: 16),
-            // Botón de la cola: abajo a la derecha, con el mismo vidrio del panel
-            Align(
-              alignment: Alignment.centerRight,
-              child: _QueueButton(
-                onTap: () => Navigator.of(context).push(
-                  MaterialPageRoute(builder: (_) => const QueueScreen()),
+            // Botones inferiores: temporizador de apagado y cola de reproducción
+            Row(
+              mainAxisAlignment: MainAxisAlignment.end,
+              children: [
+                _SleepTimerButton(
+                  player: player,
+                  onTap: () => showSleepTimerSheet(context),
                 ),
-              ),
+                const SizedBox(width: 12),
+                _QueueButton(
+                  onTap: () => Navigator.of(context).push(
+                    MaterialPageRoute(builder: (_) => const QueueScreen()),
+                  ),
+                ),
+              ],
             ),
           ],
         ),
@@ -234,6 +242,80 @@ class PlayerScreen extends StatelessWidget {
             onPressed: player.cycleLoop,
           ),
         ],
+      ),
+    );
+  }
+}
+
+/// Botón de vidrio para configurar el temporizador de apagado.
+class _SleepTimerButton extends StatelessWidget {
+  final PlayerProvider player;
+  final VoidCallback onTap;
+
+  const _SleepTimerButton({
+    required this.player,
+    required this.onTap,
+  });
+
+  @override
+  Widget build(BuildContext context) {
+    final c = context.aero;
+    final remaining = player.sleepRemaining;
+    final stopAtEnd = player.sleepAtTrackEnd;
+    final active = remaining != null || stopAtEnd;
+
+    final label = stopAtEnd
+        ? 'Fin pista'
+        : remaining != null
+            ? SleepTimerSheet.formatDuration(remaining)
+            : null;
+
+    return Tooltip(
+      message: 'Temporizador de apagado',
+      child: GlassCard(
+        padding: EdgeInsets.zero,
+        radius: 22,
+        child: Material(
+          type: MaterialType.transparency,
+          child: InkWell(
+            onTap: onTap,
+            child: AnimatedSize(
+              duration: const Duration(milliseconds: 220),
+              curve: Curves.easeOutCubic,
+              child: SizedBox(
+                height: 60,
+                width: active ? null : 60,
+                child: Padding(
+                  padding: EdgeInsets.symmetric(horizontal: active ? 16 : 0),
+                  child: Row(
+                    mainAxisSize: MainAxisSize.min,
+                    mainAxisAlignment: MainAxisAlignment.center,
+                    children: [
+                      Icon(
+                        active
+                            ? Icons.bedtime_rounded
+                            : Icons.bedtime_outlined,
+                        size: 24,
+                        color: active ? c.primary : c.textPrimary,
+                      ),
+                      if (label != null) ...[
+                        const SizedBox(width: 8),
+                        Text(
+                          label,
+                          style: TextStyle(
+                            fontSize: 14,
+                            fontWeight: FontWeight.w700,
+                            color: c.primary,
+                          ),
+                        ),
+                      ],
+                    ],
+                  ),
+                ),
+              ),
+            ),
+          ),
+        ),
       ),
     );
   }

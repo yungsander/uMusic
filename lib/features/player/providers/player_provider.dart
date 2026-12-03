@@ -25,6 +25,11 @@ class PlayerProvider extends ChangeNotifier {
   int _lastFadeSeconds = 0;
   bool _lastOverlap = true;
 
+  // Temporizador de apagado
+  DateTime? _sleepEndTime;
+  Timer? _sleepTimer;
+  bool _sleepAtTrackEnd = false;
+
   List<SongModel> _queue = [];
   List<SongModel> _original = [];
   int _loadId = 0;
@@ -39,6 +44,16 @@ class PlayerProvider extends ChangeNotifier {
   List<SongModel> get queue => _queue;
   int get currentQueueIndex => _queue.indexWhere((s) => s.id == current?.id);
 
+  Duration? get sleepRemaining {
+    final end = _sleepEndTime;
+    if (end == null) return null;
+    final diff = end.difference(DateTime.now());
+    return diff.isNegative ? Duration.zero : diff;
+  }
+
+  bool get sleepAtTrackEnd => _sleepAtTrackEnd;
+  bool get hasSleepTimer => _sleepEndTime != null || _sleepAtTrackEnd;
+
   Stream<Duration> get positionStream => _player.positionStream;
   Stream<Duration?> get durationStream => _player.durationStream;
 
@@ -52,12 +67,20 @@ class PlayerProvider extends ChangeNotifier {
       currentSong: () => current,
       buildSource: _source,
       canAdvance: () =>
-          !_loading && !_busy && loopMode != LoopMode.one && _player.hasNext,
+          !_loading &&
+          !_busy &&
+          !_sleepAtTrackEnd &&
+          loopMode != LoopMode.one &&
+          _player.hasNext,
     );
 
     _player.playerStateStream.listen((state) {
       final wasPlaying = isPlaying;
       isPlaying = state.playing;
+      if (_sleepAtTrackEnd &&
+          state.processingState == ProcessingState.completed) {
+        unawaited(_finishSleepTimer());
+      }
       notifyListeners();
       if (wasPlaying && !state.playing) {
         // Si estaba mezclando, la mezcla se corta al pausar
@@ -71,7 +94,12 @@ class PlayerProvider extends ChangeNotifier {
       if (_loading || _busy) return;
       if (index == null || index >= _queue.length) return;
       if (index != _player.currentIndex) return;
+      final changed = current?.id != _queue[index].id;
       current = _queue[index];
+      if (_sleepAtTrackEnd && changed) {
+        unawaited(_finishSleepTimer());
+        return;
+      }
       notifyListeners();
       _savePlayback();
       _engine.reset(); // no hace nada si el cambio lo provocó la mezcla
@@ -91,13 +119,129 @@ class PlayerProvider extends ChangeNotifier {
 
     // Crossfade: mezcla real o fundido simple, según el ajuste
     _player.positionStream.listen((position) {
-      if (_settings.crossfadeOverlap) {
+      final inSleepFade =
+          sleepRemaining != null && sleepRemaining!.inMilliseconds <= 10000;
+      if (_settings.crossfadeOverlap && !inSleepFade) {
         _engine.onPosition(position);
       } else {
         _applyFade(position);
       }
     });
     _settings.addListener(_onSettingsChanged);
+  }
+
+  // ---------- Temporizador de apagado ----------
+
+  void startSleepTimer(Duration duration) {
+    _sleepTimer?.cancel();
+    _sleepAtTrackEnd = false;
+    _restoreLoopAfterSleep();
+    _sleepEndTime = DateTime.now().add(duration);
+    _sleepTimer = Timer.periodic(const Duration(seconds: 1), (_) {
+      _onSleepTick();
+    });
+    notifyListeners();
+  }
+
+  void addSleepTime(Duration extra) {
+    final end = _sleepEndTime;
+    if (end == null) {
+      startSleepTimer(extra);
+      return;
+    }
+    _sleepEndTime = end.add(extra);
+    if ((_sleepEndTime!.difference(DateTime.now())).inSeconds > 10 &&
+        _lastVolume < 1.0 &&
+        _settings.crossfadeOverlap) {
+      _lastVolume = 1.0;
+      _player.setVolume(1.0);
+    }
+    notifyListeners();
+  }
+
+  void setSleepAtTrackEnd(bool value) {
+    _sleepTimer?.cancel();
+    _sleepTimer = null;
+    _sleepEndTime = null;
+    _sleepAtTrackEnd = value;
+    if (_lastVolume < 1.0 && _settings.crossfadeOverlap) {
+      _lastVolume = 1.0;
+      _player.setVolume(1.0);
+    }
+    if (value) {
+      unawaited(_engine.cancel());
+      if (loopMode == LoopMode.one) {
+        unawaited(_player.setLoopMode(LoopMode.off));
+      }
+    } else {
+      _restoreLoopAfterSleep();
+    }
+    notifyListeners();
+  }
+
+  void cancelSleepTimer() {
+    _sleepTimer?.cancel();
+    _sleepTimer = null;
+    _sleepEndTime = null;
+    _sleepAtTrackEnd = false;
+    _restoreLoopAfterSleep();
+    if (_lastVolume < 1.0) {
+      _lastVolume = 1.0;
+      _player.setVolume(1.0);
+    }
+    notifyListeners();
+  }
+
+  void _restoreLoopAfterSleep() {
+    if (loopMode == LoopMode.one) {
+      unawaited(_player.setLoopMode(LoopMode.one));
+    }
+  }
+
+  double _sleepVolumeMultiplier() {
+    final rem = sleepRemaining;
+    if (rem == null || rem.inMilliseconds > 10000) return 1.0;
+    final t = (rem.inMilliseconds / 10000.0).clamp(0.0, 1.0);
+    return t * t;
+  }
+
+  void _onSleepTick() {
+    final rem = sleepRemaining;
+    if (rem == null) return;
+    if (rem <= Duration.zero) {
+      unawaited(_finishSleepTimer());
+      return;
+    }
+    if (rem.inMilliseconds <= 10000 && isPlaying) {
+      unawaited(_engine.cancel());
+      if (_settings.crossfadeOverlap) {
+        final target = _sleepVolumeMultiplier();
+        if ((target - _lastVolume).abs() >= 0.02 || target <= 0.0) {
+          _lastVolume = target;
+          _player.setVolume(target);
+        }
+      } else {
+        _applyFade(_player.position);
+      }
+    }
+    notifyListeners();
+  }
+
+  Future<void> _finishSleepTimer() async {
+    _sleepTimer?.cancel();
+    _sleepTimer = null;
+    _sleepEndTime = null;
+    _sleepAtTrackEnd = false;
+    _restoreLoopAfterSleep();
+    notifyListeners();
+
+    await _engine.cancel();
+    if (_player.playing) {
+      await _player.pause();
+    }
+    _lastVolume = 1.0;
+    await _player.setVolume(1.0);
+    _savePlayback();
   }
 
   // ---------- Fundido simple (cuando no se superponen) ----------
@@ -122,13 +266,18 @@ class PlayerProvider extends ChangeNotifier {
     final total = _player.duration;
 
     var target = 1.0;
-    if (fade > 0 && total != null && total.inMilliseconds > fade * 2000) {
+    if (!(_settings.crossfadeOverlap) &&
+        fade > 0 &&
+        total != null &&
+        total.inMilliseconds > fade * 2000) {
       final f = fade * 1000.0;
       final p = position.inMilliseconds.toDouble();
       final remaining = total.inMilliseconds - p;
       final t = min(1.0, min(p / f, remaining / f)).clamp(0.0, 1.0).toDouble();
       target = t * t; // curva suave
     }
+
+    target *= _sleepVolumeMultiplier();
 
     if ((target - _lastVolume).abs() >= 0.02 ||
         (target >= 1.0 && _lastVolume < 1.0) ||
@@ -402,7 +551,10 @@ class PlayerProvider extends ChangeNotifier {
       LoopMode.all => LoopMode.one,
       LoopMode.one => LoopMode.off,
     };
-    await _player.setLoopMode(loopMode);
+    final effectiveLoop = (_sleepAtTrackEnd && loopMode == LoopMode.one)
+        ? LoopMode.off
+        : loopMode;
+    await _player.setLoopMode(effectiveLoop);
     notifyListeners();
     _savePlayback();
   }
@@ -561,6 +713,7 @@ class PlayerProvider extends ChangeNotifier {
     }
     await removeFromQueue(index);
   }
+
   /// Reemplaza datos de canciones ya cargadas (por ejemplo, tras editar
   /// sus etiquetas) para que la cola y el mini reproductor se actualicen.
   void updateSongs(Iterable<SongModel> fresh) {
@@ -584,6 +737,7 @@ class PlayerProvider extends ChangeNotifier {
   void dispose() {
     _settings.removeListener(_onSettingsChanged);
     _ticker?.cancel();
+    _sleepTimer?.cancel();
     _engine.dispose();
     _player.dispose();
     super.dispose();
