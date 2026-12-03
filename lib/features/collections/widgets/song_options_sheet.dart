@@ -3,7 +3,6 @@ import 'package:on_audio_query/on_audio_query.dart';
 import 'package:provider/provider.dart';
 import '../../../core/services/media_deleter.dart';
 import '../../../core/theme/app_theme.dart';
-import '../../../core/utils/song_utils.dart';
 import '../../../widgets/aero.dart';
 import '../../library/providers/library_provider.dart';
 import '../../player/providers/player_provider.dart';

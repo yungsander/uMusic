@@ -1,5 +1,4 @@
 import 'dart:io';
-import 'dart:typed_data';
 import 'package:audio_metadata_reader/audio_metadata_reader.dart';
 import 'package:flutter/foundation.dart';
 import 'package:flutter/services.dart';
@@ -26,7 +25,7 @@ class TagEditor {
   static const _channel = MethodChannel('com.example.umusic/media');
 
   /// Formatos en los que la librería puede escribir etiquetas.
-  static const _writable = {'mp3', 'm4a', 'mp4', 'flac', 'wav', 'ape'};
+  static const _writable = {'mp3', 'm4a', 'mp4', 'flac', 'ape'};
 
   static String _extension(SongModel song) {
     final path = song.data;
@@ -76,8 +75,6 @@ class TagEditor {
     return TagValues(title: title, artist: artist, album: album, year: year);
   }
 
-  /// Escribe las etiquetas en el archivo y avisa a Android para que actualice
-  /// su biblioteca.
   static Future<void> save(
     SongModel song, {
     required String title,
@@ -87,20 +84,29 @@ class TagEditor {
     Uint8List? cover,
   }) async {
     final file = File(song.data);
+    if (!await file.exists()) {
+      throw FileSystemException('El archivo no existe', song.data);
+    }
 
-    await Future.sync(
-      () => updateMetadata(file, (metadata) {
-        metadata.setTitle(title);
-        metadata.setArtist(artist);
-        metadata.setAlbum(album);
-        if (year != null) metadata.setYear(DateTime(year));
-        if (cover != null) {
-          metadata.setPictures([
-            Picture(cover, _mimeType(cover), PictureType.coverFront),
-          ]);
-        }
-      }),
-    );
+    try {
+      await Future.sync(
+        () => updateMetadata(file, (metadata) {
+          metadata.setTitle(title);
+          metadata.setArtist(artist);
+          metadata.setAlbum(album);
+          if (year != null) metadata.setYear(DateTime(year));
+          if (cover != null && cover.isNotEmpty) {
+            metadata.setPictures([
+              Picture(cover, _mimeType(cover), PictureType.coverFront),
+            ]);
+          }
+        }),
+      );
+    } on FileSystemException catch (e) {
+      throw Exception(
+        'Sin permiso de escritura en ${song.data} (${e.osError?.message ?? e.message})',
+      );
+    }
 
     await _scan(song.data);
   }

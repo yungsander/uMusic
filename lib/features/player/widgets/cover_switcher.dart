@@ -27,11 +27,15 @@ class CoverSwitcher extends StatefulWidget {
 class _CoverSwitcherState extends State<CoverSwitcher> {
   late int _shownId = widget.songId;
   int _direction = 1;
+  bool _didInitialPrefetch = false;
 
   @override
-  void initState() {
-    super.initState();
-    _prefetch();
+  void didChangeDependencies() {
+    super.didChangeDependencies();
+    if (!_didInitialPrefetch) {
+      _didInitialPrefetch = true;
+      _prefetch();
+    }
   }
 
   @override

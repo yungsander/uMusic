@@ -10,6 +10,7 @@ class ArtworkCache {
   static final Map<String, Uint8List?> _small = {};
   static final Map<String, Uint8List?> _large = {};
   static final Map<String, Future<Uint8List?>> _pending = {};
+  static final ValueNotifier<int> revision = ValueNotifier<int>(0);
   static const int _maxSmall = 400;
   static const int _maxLarge = 16;
 
@@ -23,16 +24,18 @@ class ArtworkCache {
 
   static Uint8List? peek(int id, int size) => _mapFor(size)[_key(id, size)];
 
-   /// Olvida las carátulas guardadas de una canción.
+  /// Olvida las carátulas guardadas de una canción.
   static void invalidate(int id) {
     _small.removeWhere((key, _) => key.startsWith('$id:'));
     _large.removeWhere((key, _) => key.startsWith('$id:'));
+    revision.value++;
   }
 
   /// Fija la carátula de una canción sin esperar a que Android la actualice.
   static void override(int id, Uint8List bytes) {
     _small[_key(id, 150)] = bytes;
     _large[_key(id, 800)] = bytes;
+    revision.value++;
   }
 
   static Future<Uint8List?> load(int id, {int size = 150}) {
@@ -88,6 +91,7 @@ class _SongArtworkState extends State<SongArtwork> {
   @override
   void initState() {
     super.initState();
+    ArtworkCache.revision.addListener(_onCacheChanged);
     _resolve();
   }
 
@@ -95,6 +99,27 @@ class _SongArtworkState extends State<SongArtwork> {
   void didUpdateWidget(covariant SongArtwork old) {
     super.didUpdateWidget(old);
     if (old.id != widget.id || old.resolution != widget.resolution) {
+      _resolve();
+    }
+  }
+
+  @override
+  void dispose() {
+    ArtworkCache.revision.removeListener(_onCacheChanged);
+    super.dispose();
+  }
+
+  void _onCacheChanged() {
+    if (!mounted) return;
+    final id = widget.id;
+    final res = widget.resolution;
+
+    if (ArtworkCache.has(id, res)) {
+      final next = ArtworkCache.peek(id, res);
+      if (!identical(_bytes, next)) {
+        setState(() => _bytes = next);
+      }
+    } else {
       _resolve();
     }
   }

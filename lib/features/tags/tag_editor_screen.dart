@@ -1,4 +1,3 @@
-import 'dart:typed_data';
 import 'package:flutter/foundation.dart';
 import 'package:flutter/services.dart'
     show
@@ -144,10 +143,10 @@ class _TagEditorScreenState extends State<TagEditorScreen> {
         year: year,
         cover: cover,
       );
-    } catch (e) {
-      debugPrint('No se pudieron guardar las etiquetas: $e');
+    } catch (e, st) {
+      debugPrint('No se pudieron guardar las etiquetas:\n$e\n$st');
       if (mounted) setState(() => _saving = false);
-      say('No se pudieron guardar los cambios');
+      say('Error: $e');
       return;
     }
 
