@@ -9,6 +9,8 @@ import '../../library/providers/library_provider.dart';
 import '../../player/providers/player_provider.dart';
 import '../providers/playlists_provider.dart';
 import 'name_dialog.dart';
+import '../../../core/services/tag_editor.dart';
+import '../../tags/tag_editor_screen.dart';
 
 const Color kHeartColor = Color(0xFFE5486B);
 
@@ -116,17 +118,24 @@ class _SongOptions extends StatelessWidget {
       mainAxisSize: MainAxisSize.min,
       children: [
         ListTile(
-          title: Text(
-            song.title,
-            maxLines: 1,
-            overflow: TextOverflow.ellipsis,
-            style: const TextStyle(fontWeight: FontWeight.w600),
-          ),
-          subtitle: Text(
-            song.artistName,
-            maxLines: 1,
-            overflow: TextOverflow.ellipsis,
-          ),
+          leading: const Icon(Icons.edit_outlined),
+          title: const Text('Editar etiquetas'),
+          onTap: () {
+            Navigator.of(context).pop();
+            if (!parentContext.mounted) return;
+            if (!TagEditor.canEdit(song)) {
+              _toast(
+                parentContext,
+                'No se pueden editar las etiquetas de archivos ${TagEditor.formatLabel(song)}',
+              );
+              return;
+            }
+            Navigator.of(parentContext).push(
+              MaterialPageRoute(
+                builder: (_) => TagEditorScreen(song: song),
+              ),
+            );
+          },
         ),
         const Divider(height: 1),
         ListTile(

@@ -3,6 +3,7 @@ package com.example.umusic
 import android.app.Activity
 import android.content.ContentUris
 import android.content.Intent
+import android.media.MediaScannerConnection
 import android.os.Build
 import android.provider.MediaStore
 import com.ryanheise.audioservice.AudioServiceActivity
@@ -25,6 +26,21 @@ class MainActivity : AudioServiceActivity() {
                             result.error("BAD_ARGS", "Falta el id", null)
                         } else {
                             deleteAudio(id, result)
+                        }
+                    }
+                    "scanFile" -> {
+                        val path = call.argument<String>("path")
+                        if (path == null) {
+                            result.error("BAD_ARGS", "Falta la ruta", null)
+                        } else {
+                            // Android vuelve a leer las etiquetas del archivo
+                            MediaScannerConnection.scanFile(
+                                applicationContext,
+                                arrayOf(path),
+                                null
+                            ) { _, _ ->
+                                runOnUiThread { result.success(true) }
+                            }
                         }
                     }
                     else -> result.notImplemented()

@@ -550,7 +550,6 @@ class PlayerProvider extends ChangeNotifier {
       _saveQueue();
       return;
     }
-
     // Si es la que suena, pasa primero a otra
     if (index == _player.currentIndex) {
       final target = index < _queue.length - 1 ? index + 1 : index - 1;
@@ -561,6 +560,24 @@ class PlayerProvider extends ChangeNotifier {
       }
     }
     await removeFromQueue(index);
+  }
+  /// Reemplaza datos de canciones ya cargadas (por ejemplo, tras editar
+  /// sus etiquetas) para que la cola y el mini reproductor se actualicen.
+  void updateSongs(Iterable<SongModel> fresh) {
+    final byId = {for (final s in fresh) s.id: s};
+    if (byId.isEmpty) return;
+
+    for (var i = 0; i < _queue.length; i++) {
+      final s = byId[_queue[i].id];
+      if (s != null) _queue[i] = s;
+    }
+    for (var i = 0; i < _original.length; i++) {
+      final s = byId[_original[i].id];
+      if (s != null) _original[i] = s;
+    }
+    final c = current;
+    if (c != null && byId.containsKey(c.id)) current = byId[c.id];
+    notifyListeners();
   }
 
   @override

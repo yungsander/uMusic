@@ -19,6 +19,8 @@ dependencies:
   google_fonts: ^9.0.0
   on_audio_query: ^2.9.0
   shared_preferences: ^2.5.6
+  audio_metadata_reader: ^1.8.1
+  image_picker: ^1.2.4
 
 dev_dependencies:
   flutter_test:

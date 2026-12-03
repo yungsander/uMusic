@@ -23,6 +23,18 @@ class ArtworkCache {
 
   static Uint8List? peek(int id, int size) => _mapFor(size)[_key(id, size)];
 
+   /// Olvida las carátulas guardadas de una canción.
+  static void invalidate(int id) {
+    _small.removeWhere((key, _) => key.startsWith('$id:'));
+    _large.removeWhere((key, _) => key.startsWith('$id:'));
+  }
+
+  /// Fija la carátula de una canción sin esperar a que Android la actualice.
+  static void override(int id, Uint8List bytes) {
+    _small[_key(id, 150)] = bytes;
+    _large[_key(id, 800)] = bytes;
+  }
+
   static Future<Uint8List?> load(int id, {int size = 150}) {
     final map = _mapFor(size);
     final key = _key(id, size);
