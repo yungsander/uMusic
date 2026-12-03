@@ -1,32 +1,16 @@
 import 'package:material_ui/material_ui.dart';
 import 'package:provider/provider.dart';
 import '../../core/theme/app_theme.dart';
-import '../../core/theme/theme_controller.dart';
-import '../audio/audio_settings_screen.dart';
 import '../library/providers/library_provider.dart';
 import 'settings_screen.dart';
 
-enum _Option { theme, audio, settings, refresh, about }
+enum _Option { settings, refresh, about }
 
 class OptionsMenuButton extends StatelessWidget {
   const OptionsMenuButton({super.key});
 
   Future<void> _onSelected(BuildContext context, _Option option) async {
     switch (option) {
-      case _Option.theme:
-        // El círculo nace en el centro del botón del menú
-        final box = context.findRenderObject() as RenderBox;
-        final origin = box.localToGlobal(box.size.center(Offset.zero));
-        final controller = context.read<ThemeController>();
-        // Espera a que termine de cerrarse el menú para no salir en la captura
-        await Future.delayed(const Duration(milliseconds: 450));
-        // Un cuadro más, para asegurarse de que el menú ya no esté en pantalla
-        await WidgetsBinding.instance.endOfFrame;
-        controller.toggle(origin);
-      case _Option.audio:
-        Navigator.of(context).push(
-          MaterialPageRoute(builder: (_) => const AudioSettingsScreen()),
-        );
       case _Option.settings:
         Navigator.of(context).push(
           MaterialPageRoute(builder: (_) => const SettingsScreen()),
@@ -82,18 +66,6 @@ class OptionsMenuButton extends StatelessWidget {
       ),
       onSelected: (option) => _onSelected(context, option),
       itemBuilder: (_) => [
-        PopupMenuItem(
-          value: _Option.theme,
-          child: _item(
-            c,
-            c.isDark ? Icons.light_mode_outlined : Icons.dark_mode_outlined,
-            c.isDark ? 'Tema claro' : 'Tema oscuro',
-          ),
-        ),
-        PopupMenuItem(
-          value: _Option.audio,
-          child: _item(c, Icons.graphic_eq, 'Audio'),
-        ),
         PopupMenuItem(
           value: _Option.settings,
           child: _item(c, Icons.settings_outlined, 'Ajustes'),

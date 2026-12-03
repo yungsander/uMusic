@@ -1,12 +1,29 @@
 import 'package:material_ui/material_ui.dart';
 import 'package:provider/provider.dart';
 import '../../core/theme/app_theme.dart';
+import '../../core/theme/theme_controller.dart';
 import '../../widgets/aero.dart';
+import '../audio/audio_settings_screen.dart';
 import '../library/providers/library_provider.dart';
 import 'folder_filter_screen.dart';
 
 class SettingsScreen extends StatelessWidget {
   const SettingsScreen({super.key});
+
+  Widget _sectionLabel(AeroColors c, String text) {
+    return Padding(
+      padding: const EdgeInsets.only(left: 6, bottom: 8),
+      child: Text(
+        text,
+        style: TextStyle(
+          fontSize: 12,
+          fontWeight: FontWeight.w700,
+          letterSpacing: 1.1,
+          color: c.textSecondary,
+        ),
+      ),
+    );
+  }
 
   @override
   Widget build(BuildContext context) {
@@ -27,18 +44,49 @@ class SettingsScreen extends StatelessWidget {
       body: ListView(
         padding: const EdgeInsets.fromLTRB(14, 8, 14, 32),
         children: [
-          Padding(
-            padding: const EdgeInsets.only(left: 6, bottom: 8),
-            child: Text(
-              'BIBLIOTECA',
-              style: TextStyle(
-                fontSize: 12,
-                fontWeight: FontWeight.w700,
-                letterSpacing: 1.1,
-                color: c.textSecondary,
+          _sectionLabel(c, 'APARIENCIA'),
+          const _ThemeTile(),
+          const SizedBox(height: 20),
+          _sectionLabel(c, 'AUDIO'),
+          GlassTile(
+            onTap: () => Navigator.of(context).push(
+              MaterialPageRoute(
+                builder: (_) => const AudioSettingsScreen(),
               ),
             ),
+            child: Row(
+              children: [
+                Icon(Icons.graphic_eq, color: c.primary),
+                const SizedBox(width: 14),
+                Expanded(
+                  child: Column(
+                    crossAxisAlignment: CrossAxisAlignment.start,
+                    children: [
+                      Text(
+                        'Audio y ecualizador',
+                        style: TextStyle(
+                          fontSize: 15,
+                          fontWeight: FontWeight.w600,
+                          color: c.textPrimary,
+                        ),
+                      ),
+                      const SizedBox(height: 2),
+                      Text(
+                        'Bandas de frecuencia, presets y crossfade',
+                        style: TextStyle(
+                          fontSize: 12.5,
+                          color: c.textSecondary,
+                        ),
+                      ),
+                    ],
+                  ),
+                ),
+                Icon(Icons.chevron_right_rounded, color: c.textSecondary),
+              ],
+            ),
           ),
+          const SizedBox(height: 20),
+          _sectionLabel(c, 'BIBLIOTECA'),
           GlassTile(
             onTap: () => Navigator.of(context).push(
               MaterialPageRoute(
@@ -114,6 +162,100 @@ class SettingsScreen extends StatelessWidget {
                 ),
               ],
             ),
+          ),
+        ],
+      ),
+    );
+  }
+}
+
+class _ThemeTile extends StatefulWidget {
+  const _ThemeTile();
+
+  @override
+  State<_ThemeTile> createState() => _ThemeTileState();
+}
+
+class _ThemeTileState extends State<_ThemeTile> {
+  final GlobalKey _switchKey = GlobalKey();
+  bool _isDark = false;
+  bool _switching = false;
+
+  @override
+  void didChangeDependencies() {
+    super.didChangeDependencies();
+    if (!_switching) {
+      _isDark = context.aero.isDark;
+    }
+  }
+
+  Future<void> _toggle() async {
+    if (_switching) return;
+    _switching = true;
+
+    // 1) Mueve primero el interruptor con su animación normal
+    setState(() => _isDark = !_isDark);
+    await Future.delayed(const Duration(milliseconds: 190));
+    if (!mounted) return;
+
+    // 2) Lanza la onda circular desde el centro del interruptor
+    final box = _switchKey.currentContext?.findRenderObject() as RenderBox?;
+    final origin = box != null
+        ? box.localToGlobal(box.size.center(Offset.zero))
+        : MediaQuery.sizeOf(context).center(Offset.zero);
+
+    await context.read<ThemeController>().toggle(origin);
+    if (mounted) {
+      setState(() {
+        _switching = false;
+        _isDark = context.aero.isDark;
+      });
+    }
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final c = context.aero;
+
+    return GlassTile(
+      onTap: _toggle,
+      child: Row(
+        children: [
+          Icon(
+            _isDark ? Icons.dark_mode_outlined : Icons.light_mode_outlined,
+            color: c.primary,
+          ),
+          const SizedBox(width: 14),
+          Expanded(
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                Text(
+                  'Tema oscuro',
+                  style: TextStyle(
+                    fontSize: 15,
+                    fontWeight: FontWeight.w600,
+                    color: c.textPrimary,
+                  ),
+                ),
+                const SizedBox(height: 2),
+                Text(
+                  _isDark
+                      ? 'Activado · estilo Aero nocturno'
+                      : 'Desactivado · estilo Aero diurno',
+                  style: TextStyle(
+                    fontSize: 12.5,
+                    color: c.textSecondary,
+                  ),
+                ),
+              ],
+            ),
+          ),
+          Switch(
+            key: _switchKey,
+            value: _isDark,
+            activeThumbColor: c.primary,
+            onChanged: (_) => _toggle(),
           ),
         ],
       ),
