@@ -797,7 +797,7 @@ class _LyricsSearchSheetState extends State<_LyricsSearchSheet> {
                 child: ListView.separated(
                   shrinkWrap: true,
                   itemCount: _results.length,
-                  separatorBuilder: (_, __) => const SizedBox(height: 8),
+                  separatorBuilder: (_, _) => const SizedBox(height: 8),
                   itemBuilder: (_, i) {
                     final item = _results[i];
                     final dur = _fmtSec(item.durationSeconds);
