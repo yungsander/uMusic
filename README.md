@@ -6,7 +6,7 @@
 
 <h3>Un reproductor de música local con estética Frutiger Aero para Android.</h3>
 
-**[⬇️ Descargar última versión (APK)](https://github.com/yungsander/uMusic/releases/tag/1.1.0)** • **Hecho con Flutter** • **Para Android**
+**[⬇️ Descargar última versión (APK)](https://github.com/yungsander/uMusic/releases/latest)** • **Hecho con Flutter** • **Para Android**
 
 </div>
 
@@ -14,12 +14,14 @@
 
 ## Características
 
-* **Estética Frutiger Aero & Modo Oscuro:** Interfaz translúcida tipo cristal (*Glassmorphism*), ondas vectoriales fluidas y burbujas flotantes inspiradas en los años 2000, con tema claro y oscuro.
-* **Audio Personalizable:** Incluye **Ecualizador** integrado y transición suave (**Crossfade**) entre canciones.
-* **100% Offline:** Escanea y reproduce toda tu biblioteca de música local sin necesidad de conexión a internet.
-* **Experiencia Fluida:** Transiciones animadas entre portadas y cola de reproducción accesible directamente debajo del reproductor.
-* **Gestión Rápida:** Crea listas de reproducción, controla la música desde la pantalla de bloqueo o mantén presionada cualquier canción para eliminarla del dispositivo.
-* **Ligero y Compatible:** App optimizada (~20 MB) con soporte para celulares modernos, antiguos y emuladores.
+- **Estética Frutiger Aero & Modo Oscuro:** Interfaz translúcida tipo cristal (*Glassmorphism*), ondas vectoriales fluidas y burbujas flotantes inspiradas en los años 2000, con tema claro y oscuro.
+- **Letras Sincronizadas Estilo Karaoke:** Busca letras automáticamente (con limpieza de títulos de YouTube/SnapTube), las guarda en caché offline, incluye buscador manual y ajuste de sincronización con efecto de luz y auto-scroll centrado.
+- **Temporizador de Apagado:** Programa el apagado por minutos o al final de la pista, con cuenta regresiva en vivo en el reproductor y descenso suave del volumen antes de pausar.
+- **Audio Personalizable:** Incluye **Ecualizador** integrado y transición suave (**Crossfade**) entre canciones.
+- **100% Offline:** Escanea y reproduce toda tu biblioteca de música local sin necesidad de conexión a internet (y descarga letras cuando tengas conexión para usarlas luego sin red).
+- **Experiencia Fluida:** Transiciones animadas entre portadas y letras, además de cola de reproducción accesible directamente debajo del reproductor.
+- **Gestión Rápida:** Crea listas de reproducción, controla la música desde la pantalla de bloqueo o mantén presionada cualquier canción para eliminarla del dispositivo.
+- **Ligero y Compatible:** App optimizada (~20 MB) con soporte para celulares modernos, antiguos y emuladores.
 
 ---
 
