@@ -59,7 +59,7 @@ class MusicApp extends StatelessWidget {
         ChangeNotifierProvider(create: (_) => LibraryProvider()),
         ChangeNotifierProvider(create: (_) => PlaylistsProvider()),
         ChangeNotifierProvider(
-          create: (_) => PlayerProvider(audioHandler.player, audioSettings),
+          create: (_) => PlayerProvider(audioHandler, audioSettings),
         ),
       ],
       child: Consumer<ThemeController>(

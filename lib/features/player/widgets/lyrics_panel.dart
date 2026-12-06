@@ -33,7 +33,9 @@ class _LyricsPanelState extends State<LyricsPanel>
   final GlobalKey _activeLineKey = GlobalKey();
 
   late final Ticker _ticker;
+  PlayerProvider? _player;
   StreamSubscription<Duration>? _posSub;
+  bool _wasPlaying = false;
 
   Duration _anchorPos = Duration.zero;
   DateTime _anchorTime = DateTime.now();
@@ -49,7 +51,7 @@ class _LyricsPanelState extends State<LyricsPanel>
   void initState() {
     super.initState();
     _ticker = createTicker(_onTick);
-    _bindPositionStream();
+    _bindPlayer();
     _loadOffset();
     final mem = LyricsService.getMemoryCached(widget.song.id);
     if (mem != null) {
@@ -95,8 +97,11 @@ class _LyricsPanelState extends State<LyricsPanel>
     } catch (_) {}
   }
 
-  void _bindPositionStream() {
+  void _bindPlayer() {
     final player = context.read<PlayerProvider>();
+    _player = player;
+    _wasPlaying = player.isPlaying;
+    player.addListener(_onPlayerChanged);
     _posSub = player.positionStream.listen((pos) {
       _anchorPos = pos;
       _anchorTime = DateTime.now();
@@ -104,12 +109,18 @@ class _LyricsPanelState extends State<LyricsPanel>
     });
   }
 
+  void _onPlayerChanged() {
+    final playing = _player?.isPlaying ?? false;
+    if (playing != _wasPlaying) {
+      _wasPlaying = playing;
+      _updateTickerState();
+    }
+  }
+
   void _onTick(Duration _) {
     final data = _data;
     if (data == null || !data.isSynced) return;
-
-    final isPlaying = context.read<PlayerProvider>().isPlaying;
-    if (!isPlaying) return;
+    if (!(_player?.isPlaying ?? false)) return;
 
     final elapsed = DateTime.now().difference(_anchorTime);
     final capped = elapsed > const Duration(milliseconds: 350)
@@ -119,8 +130,10 @@ class _LyricsPanelState extends State<LyricsPanel>
   }
 
   void _updateTickerState() {
-    final shouldRun = _data != null && _data!.isSynced;
+    final playing = _player?.isPlaying ?? false;
+    final shouldRun = _data != null && _data!.isSynced && playing;
     if (shouldRun && !_ticker.isActive) {
+      _anchorPos = _smoothPos.value;
       _anchorTime = DateTime.now();
       _ticker.start();
     } else if (!shouldRun && _ticker.isActive) {
@@ -153,6 +166,7 @@ class _LyricsPanelState extends State<LyricsPanel>
 
   @override
   void dispose() {
+    _player?.removeListener(_onPlayerChanged);
     _ticker.dispose();
     _posSub?.cancel();
     _resumeAutoScroll?.cancel();
@@ -256,7 +270,7 @@ class _LyricsPanelState extends State<LyricsPanel>
   @override
   Widget build(BuildContext context) {
     final c = context.aero;
-    final player = context.read<PlayerProvider>();
+    final player = _player ?? context.read<PlayerProvider>();
     final isSynced = _data?.isSynced == true;
 
     return SizedBox(

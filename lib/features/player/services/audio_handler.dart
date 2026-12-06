@@ -1,6 +1,16 @@
 import 'package:audio_service/audio_service.dart';
 import 'package:just_audio/just_audio.dart';
 
+/// Contrato para delegar los controles externos (notificación, pantalla de
+/// bloqueo, Bluetooth) hacia PlayerProvider sin importaciones circulares.
+abstract class ExternalPlaybackDelegate {
+  Future<void> handleExternalPlay();
+  Future<void> handleExternalPause();
+  Future<void> handleExternalSeek(Duration position);
+  Future<void> handleExternalNext();
+  Future<void> handleExternalPrevious();
+}
+
 /// Conecta just_audio con la notificación y la pantalla de bloqueo.
 class UMusicAudioHandler extends BaseAudioHandler with SeekHandler {
   /// Ecualizador de Android, conectado al reproductor mediante el pipeline.
@@ -9,6 +19,8 @@ class UMusicAudioHandler extends BaseAudioHandler with SeekHandler {
   late final AudioPlayer player = AudioPlayer(
     audioPipeline: AudioPipeline(androidAudioEffects: [equalizer]),
   );
+
+  ExternalPlaybackDelegate? _delegate;
 
   UMusicAudioHandler() {
     player.playbackEventStream.listen((event) {
@@ -20,6 +32,11 @@ class UMusicAudioHandler extends BaseAudioHandler with SeekHandler {
       final tag = state.currentSource?.tag;
       if (tag is MediaItem) mediaItem.add(tag);
     });
+  }
+
+  /// Vincula PlayerProvider una vez inicializado en main.dart.
+  void bindDelegate(ExternalPlaybackDelegate delegate) {
+    _delegate = delegate;
   }
 
   PlaybackState _transform(PlaybackEvent event) {
@@ -52,24 +69,32 @@ class UMusicAudioHandler extends BaseAudioHandler with SeekHandler {
   }
 
   @override
-  Future<void> play() => player.play();
+  Future<void> play() =>
+      _delegate != null ? _delegate!.handleExternalPlay() : player.play();
 
   @override
-  Future<void> pause() => player.pause();
+  Future<void> pause() =>
+      _delegate != null ? _delegate!.handleExternalPause() : player.pause();
 
   @override
-  Future<void> seek(Duration position) => player.seek(position);
+  Future<void> seek(Duration position) => _delegate != null
+      ? _delegate!.handleExternalSeek(position)
+      : player.seek(position);
 
   @override
-  Future<void> skipToNext() => player.seekToNext();
+  Future<void> skipToNext() => _delegate != null
+      ? _delegate!.handleExternalNext()
+      : player.seekToNext();
 
   @override
-  Future<void> skipToPrevious() => player.seekToPrevious();
+  Future<void> skipToPrevious() => _delegate != null
+      ? _delegate!.handleExternalPrevious()
+      : player.seekToPrevious();
 
   @override
   Future<void> stop() async {
     // Ya no hay botón de detener. Si el sistema lo pide (por ejemplo al
-    // descartar la notificación), solo se pausa.
-    await player.pause();
+    // descartar la notificación), delega a pausa para cancelar crossfade/fades.
+    await pause();
   }
 }

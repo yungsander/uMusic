@@ -25,7 +25,9 @@ class CrossfadeEngine {
     required this.currentSong,
     required this.buildSource,
     required this.canAdvance,
-  });
+  }) {
+    settings.addListener(_onSettingsChanged);
+  }
 
   // El auxiliar se crea solo cuando hace falta
   final AndroidEqualizer _ghostEq = AndroidEqualizer();
@@ -46,6 +48,13 @@ class CrossfadeEngine {
 
   /// Verdadero mientras dura la mezcla.
   bool get active => _active;
+
+  void _onSettingsChanged() {
+    if (_ghostPlayer != null &&
+        (_preparing || _preparedSongId != null || _active)) {
+      unawaited(_mirrorEqualizer());
+    }
+  }
 
   /// Se llama con cada actualización de posición del reproductor principal.
   void onPosition(Duration position) {
@@ -192,7 +201,10 @@ class CrossfadeEngine {
   /// Copia el ecualizador del principal al auxiliar, para que el final de la
   /// canción no cambie de timbre durante la mezcla.
   Future<void> _mirrorEqualizer() async {
-    if (defaultTargetPlatform != TargetPlatform.android) return;
+    if (defaultTargetPlatform != TargetPlatform.android ||
+        _ghostPlayer == null) {
+      return;
+    }
     try {
       final params = await _ghostEq.parameters;
       final gains = settings.currentGains();
@@ -245,6 +257,7 @@ class CrossfadeEngine {
   }
 
   void dispose() {
+    settings.removeListener(_onSettingsChanged);
     _triggerTimer?.cancel();
     _rampTimer?.cancel();
     _ghostPlayer?.dispose();

@@ -8,9 +8,11 @@ import 'package:on_audio_query/on_audio_query.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 import '../../../core/utils/song_utils.dart';
 import '../../audio/audio_settings.dart';
+import '../services/audio_handler.dart';
 import '../services/crossfade_engine.dart';
 
-class PlayerProvider extends ChangeNotifier {
+class PlayerProvider extends ChangeNotifier
+    implements ExternalPlaybackDelegate {
   static const _queueKey = 'umusic_queue_v1';
   static const _stateKey = 'umusic_playback_v1';
 
@@ -57,7 +59,9 @@ class PlayerProvider extends ChangeNotifier {
   Stream<Duration> get positionStream => _player.positionStream;
   Stream<Duration?> get durationStream => _player.durationStream;
 
-  PlayerProvider(this._player, this._settings) {
+  PlayerProvider(UMusicAudioHandler handler, this._settings)
+      : _player = handler.player {
+    handler.bindDelegate(this);
     _lastFadeSeconds = _settings.crossfadeSeconds;
     _lastOverlap = _settings.crossfadeOverlap;
 
@@ -76,13 +80,18 @@ class PlayerProvider extends ChangeNotifier {
 
     _player.playerStateStream.listen((state) {
       final wasPlaying = isPlaying;
-      isPlaying = state.playing;
-      if (_sleepAtTrackEnd &&
-          state.processingState == ProcessingState.completed) {
-        unawaited(_finishSleepTimer());
+      final completed = state.processingState == ProcessingState.completed;
+      isPlaying = state.playing && !completed;
+      if (completed) {
+        if (_sleepAtTrackEnd) {
+          unawaited(_finishSleepTimer());
+        } else if (state.playing) {
+          // Sincroniza el estado real de pausa en just_audio y en la notificación
+          unawaited(_player.pause());
+        }
       }
       notifyListeners();
-      if (wasPlaying && !state.playing) {
+      if (wasPlaying && !isPlaying) {
         // Si estaba mezclando, la mezcla se corta al pausar
         unawaited(_engine.cancel());
         _savePlayback();
@@ -470,22 +479,74 @@ class PlayerProvider extends ChangeNotifier {
     await playQueue(songs, _random.nextInt(songs.length));
   }
 
-  void togglePlay() => isPlaying ? _player.pause() : _player.play();
+  Future<void> play() async {
+    if (_queue.isEmpty) return;
+    if (_player.processingState == ProcessingState.completed) {
+      await playAt(0);
+      return;
+    }
+    await _player.play();
+  }
+
+  Future<void> pause() async {
+    await _engine.cancel();
+    await _player.pause();
+  }
+
+  void togglePlay() {
+    if (isPlaying) {
+      unawaited(pause());
+    } else {
+      unawaited(play());
+    }
+  }
 
   Future<void> next() async {
     await _engine.cancel();
-    await _player.seekToNext();
+    if (_player.hasNext) {
+      await _player.seekToNext();
+    } else if (loopMode == LoopMode.all && _queue.isNotEmpty) {
+      await playAt(0);
+    }
   }
 
   Future<void> previous() async {
     await _engine.cancel();
-    await _player.seekToPrevious();
+    if (_player.hasPrevious) {
+      await _player.seekToPrevious();
+    } else {
+      await _player.seek(Duration.zero);
+    }
   }
 
   Future<void> seek(Duration position) async {
     await _engine.cancel();
     await _player.seek(position);
+    if (!_settings.crossfadeOverlap) {
+      _applyFade(position);
+    } else if (_lastVolume < 1.0 &&
+        (sleepRemaining == null || sleepRemaining!.inMilliseconds > 10000)) {
+      _lastVolume = 1.0;
+      await _player.setVolume(1.0);
+    }
   }
+
+  // ---------- Controles externos (notificación, bloqueo, Bluetooth) ----------
+
+  @override
+  Future<void> handleExternalPlay() => play();
+
+  @override
+  Future<void> handleExternalPause() => pause();
+
+  @override
+  Future<void> handleExternalSeek(Duration position) => seek(position);
+
+  @override
+  Future<void> handleExternalNext() => next();
+
+  @override
+  Future<void> handleExternalPrevious() => previous();
 
   // ---------- Aleatorio y repetición ----------
 

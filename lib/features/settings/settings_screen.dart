@@ -241,8 +241,8 @@ class _ThemeTileState extends State<_ThemeTile> {
                 const SizedBox(height: 2),
                 Text(
                   _isDark
-                      ? 'Activado · estilo Aero nocturno'
-                      : 'Desactivado · estilo Aero diurno',
+                      ? 'Activado · Frutiger Aero oscuro'
+                      : 'Desactivado · Frutiger Aero claro',
                   style: TextStyle(
                     fontSize: 12.5,
                     color: c.textSecondary,

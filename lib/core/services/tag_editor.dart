@@ -118,7 +118,9 @@ class TagEditor {
 
   static Future<void> _scan(String path) async {
     try {
-      await _channel.invokeMethod<bool>('scanFile', {'path': path});
+      await _channel
+          .invokeMethod<bool>('scanFile', {'path': path})
+          .timeout(const Duration(seconds: 4), onTimeout: () => false);
     } on PlatformException catch (e) {
       debugPrint('No se pudo actualizar la biblioteca de Android: $e');
     } on MissingPluginException {

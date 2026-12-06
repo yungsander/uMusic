@@ -1,3 +1,4 @@
+import 'dart:ui' show FontFeature;
 import 'package:flutter/services.dart' show HapticFeedback;
 import 'package:material_ui/material_ui.dart';
 import 'package:on_audio_query/on_audio_query.dart';
@@ -13,6 +14,7 @@ class SongTile extends StatelessWidget {
   final VoidCallback onTap;
   final bool isCurrent;
   final Widget? trailing;
+  final bool showTrackNumber;
 
   const SongTile({
     super.key,
@@ -20,6 +22,7 @@ class SongTile extends StatelessWidget {
     required this.onTap,
     this.isCurrent = false,
     this.trailing,
+    this.showTrackNumber = false,
   });
 
   String _format(int? ms) {
@@ -35,6 +38,13 @@ class SongTile extends StatelessWidget {
       return 'Artista desconocido';
     }
     return a;
+  }
+
+  int? get _trackNumber {
+    final raw = song.track;
+    if (raw == null || raw <= 0) return null;
+    final normalized = raw >= 1000 ? raw % 1000 : raw;
+    return normalized > 0 ? normalized : null;
   }
 
   @override
@@ -55,7 +65,13 @@ class SongTile extends StatelessWidget {
         padding: EdgeInsets.fromLTRB(10, 10, trailing == null ? 16 : 6, 10),
         child: Row(
           children: [
-            SongArtwork(id: song.id),
+            if (showTrackNumber)
+              _TrackNumberBadge(
+                track: _trackNumber,
+                isCurrent: isCurrent,
+              )
+            else
+              SongArtwork(id: song.id),
             const SizedBox(width: 12),
             Expanded(
               child: Column(
@@ -96,6 +112,46 @@ class SongTile extends StatelessWidget {
             ),
             ?trailing,
           ],
+        ),
+      ),
+    );
+  }
+}
+
+class _TrackNumberBadge extends StatelessWidget {
+  final int? track;
+  final bool isCurrent;
+
+  const _TrackNumberBadge({
+    required this.track,
+    required this.isCurrent,
+  });
+
+  @override
+  Widget build(BuildContext context) {
+    final c = context.aero;
+    return Container(
+      width: 46,
+      height: 46,
+      alignment: Alignment.center,
+      decoration: BoxDecoration(
+        color: isCurrent
+            ? c.primary.withValues(alpha: 0.18)
+            : c.placeholder,
+        borderRadius: BorderRadius.circular(14),
+        border: Border.all(
+          color: isCurrent
+              ? c.primary.withValues(alpha: 0.45)
+              : c.border,
+        ),
+      ),
+      child: Text(
+        track != null ? '$track' : '—',
+        style: TextStyle(
+          fontSize: 15,
+          fontWeight: FontWeight.w700,
+          fontFeatures: const [FontFeature.tabularFigures()],
+          color: isCurrent ? c.primary : c.textSecondary,
         ),
       ),
     );

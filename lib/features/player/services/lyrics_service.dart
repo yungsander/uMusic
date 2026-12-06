@@ -1,7 +1,9 @@
 import 'dart:convert';
 import 'dart:io';
+import 'package:audio_metadata_reader/audio_metadata_reader.dart';
 import 'package:flutter/foundation.dart';
 import 'package:on_audio_query/on_audio_query.dart';
+import 'package:path_provider/path_provider.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 
 class LyricLine {
@@ -63,11 +65,22 @@ class LyricsCandidate {
 }
 
 class LyricsService {
-  static const _cachePrefix = 'umusic_lyrics_v1_';
+  static const _legacyCachePrefix = 'umusic_lyrics_v1_';
   static final Map<int, LyricsData> _memoryCache = {};
 
   /// Devuelve la letra al instante si ya se cargó en esta sesión.
   static LyricsData? getMemoryCached(int songId) => _memoryCache[songId];
+
+  /// Limpia la caché de una canción (útil al editar sus etiquetas).
+  static Future<void> invalidateCache(int songId) async {
+    _memoryCache.remove(songId);
+    try {
+      final file = await _cacheFile(songId);
+      if (await file.exists()) {
+        await file.delete();
+      }
+    } catch (_) {}
+  }
 
   /// Limpia títulos típicos descargados de YouTube/SnapTube y separa
   /// "Artista - Canción" cuando el artista figura como desconocido.
@@ -89,11 +102,7 @@ class LyricsService {
 
     // Elimina etiquetas entre paréntesis o corchetes típicas de YouTube
     final noiseBrackets = RegExp(
-      r'[\(\[\{][^\)\]\}]*\b('
-      r'official|video|audio|lyric|lyrics|letra|visualizer|sub\s*espa[ñn]ol|'
-      r'subtitulad[ao]|en\s*vivo|live|hd|hq|4k|8k|remaster(ed)?|clip|mv|m/v|'
-      r'prod\.?|explicit|clean|version|versi[oó]n'
-      r')\b[^\)\]\}]*[\)\]\}]',
+      r'[\(\[\{][^\)\]\}]*\b(' r'official\vert{}video\vert{}audio\vert{}lyric\vert{}lyrics\vert{}letra\vert{}visualizer\vert{}sub\s*espa[ñn]ol\vert{}' r'subtitulad[ao]\vert{}en\s*vivo\vert{}live\vert{}hd\vert{}hq\vert{}4k\vert{}8k\vert{}remaster(ed)?\vert{}clip\vert{}mv\vert{}m/v\vert{}' r'prod\.?\vert{}explicit\vert{}clean\vert{}version\vert{}versi[oó]n' r')\b[^\)\]\}]*[\)\]\}]',
       caseSensitive: false,
     );
     title = title.replaceAll(noiseBrackets, ' ');
@@ -114,7 +123,7 @@ class LyricsService {
     // Quita "ft. ..." o "feat. ..." del título para mejorar la coincidencia
     title = title
         .replaceAll(
-          RegExp(r'\s*[\(\[]?\b(ft|feat)\.?\s+[^\)\]]+[\)\]]?',
+          RegExp(r'\s*[\(\[]?\b(ft\vert{}feat)\.?\s+[^\)\]]+[\)\]]?',
               caseSensitive: false),
           '',
         )
@@ -124,26 +133,33 @@ class LyricsService {
     return (title: title, artist: artist);
   }
 
-  /// Carga la letra desde archivo .lrc local, caché offline o LRCLIB.
+  /// Carga la letra desde .lrc local, etiquetas embebidas, caché en disco o LRCLIB.
   static Future<LyricsData?> loadForSong(SongModel song) async {
     final inMemory = _memoryCache[song.id];
     if (inMemory != null) return inMemory;
 
-    // 1. Archivo .lrc junto al audio en el teléfono (si existiera)
+    // 1. Archivo .lrc junto al audio en el teléfono
     final sidecar = await _readSidecarLrc(song.data);
     if (sidecar != null) {
       _memoryCache[song.id] = sidecar;
       return sidecar;
     }
 
-    // 2. Caché offline guardado previamente
+    // 2. Letra embebida dentro de las etiquetas del archivo de audio
+    final embedded = await _readEmbeddedLyrics(song);
+    if (embedded != null) {
+      _memoryCache[song.id] = embedded;
+      return embedded;
+    }
+
+    // 3. Caché offline en disco guardado previamente
     final cached = await _readCache(song.id);
     if (cached != null) {
       _memoryCache[song.id] = cached;
       return cached;
     }
 
-    // 3. Búsqueda automática en LRCLIB
+    // 4. Búsqueda automática en LRCLIB
     final cleaned = cleanMetadata(song);
     if (cleaned.title.isEmpty) return null;
 
@@ -161,7 +177,7 @@ class LyricsService {
 
     if (match == null || (!match.hasSynced && !match.hasPlain)) {
       final query = cleaned.artist.isNotEmpty
-          ? '${cleaned.artist} ${cleaned.title}'
+          ? '${cleaned.artist}${cleaned.title}'
           : cleaned.title;
       final candidates = await searchCandidates(query);
       match = _pickBestCandidate(candidates, durationSec);
@@ -191,22 +207,14 @@ class LyricsService {
     );
     if (parsed.isEmpty) return null;
 
-    try {
-      final prefs = await SharedPreferences.getInstance();
-      await prefs.setString(
-        '$_cachePrefix$songId',
-        jsonEncode({
-          'raw': raw,
-          'trackName': candidate.trackName,
-          'artistName': candidate.artistName,
-        }),
-      );
-    } catch (e) {
-      debugPrint('Error al guardar letra en caché: $e');
-    }
+    await _writeCacheFile(
+      songId,
+      raw: raw,
+      trackName: candidate.trackName,
+      artistName: candidate.artistName,
+    );
 
     _memoryCache[songId] = parsed;
-
     return parsed;
   }
 
@@ -279,7 +287,7 @@ class LyricsService {
       final request = await client.getUrl(uri);
       request.headers.set(
         HttpHeaders.userAgentHeader,
-        'uMusic/1.0.0 (Android Music Player)',
+        'uMusic/1.2.0 (Android Music Player)',
       );
       request.headers.set(HttpHeaders.acceptHeader, 'application/json');
       final response =
@@ -309,20 +317,101 @@ class LyricsService {
     }
   }
 
-  static Future<LyricsData?> _readCache(int songId) async {
+  static Future<LyricsData?> _readEmbeddedLyrics(SongModel song) async {
     try {
-      final prefs = await SharedPreferences.getInstance();
-      final rawJson = prefs.getString('$_cachePrefix$songId');
-      if (rawJson == null) return null;
-      final map = jsonDecode(rawJson) as Map<String, dynamic>;
-      final raw = map['raw'] as String?;
-      if (raw == null || raw.isEmpty) return null;
+      if (song.data.isEmpty) return null;
+      final file = File(song.data);
+      if (!await file.exists()) return null;
+
+      final metadata = readMetadata(file, getImage: false);
+      final rawLyrics = metadata.lyrics;
+      if (rawLyrics == null || rawLyrics.trim().isEmpty) return null;
+
       final parsed = parse(
-        raw,
-        trackName: map['trackName'] as String?,
-        artistName: map['artistName'] as String?,
+        rawLyrics,
+        trackName: metadata.title ?? song.title,
+        artistName: metadata.artist ?? song.artist,
       );
       return parsed.isEmpty ? null : parsed;
+    } catch (e) {
+      debugPrint('No se pudieron leer letras embebidas: $e');
+      return null;
+    }
+  }
+
+  static Future<File> _cacheFile(int songId) async {
+    final supportDir = await getApplicationSupportDirectory();
+    final dir = Directory('${supportDir.path}/lyrics');
+    if (!await dir.exists()) {
+      await dir.create(recursive: true);
+    }
+    return File('${dir.path}/$songId.json');
+  }
+
+  static Future<void> _writeCacheFile(
+    int songId, {
+    required String raw,
+    String? trackName,
+    String? artistName,
+  }) async {
+    try {
+      final file = await _cacheFile(songId);
+      await file.writeAsString(
+        jsonEncode({
+          'raw': raw,
+          'trackName': trackName,
+          'artistName': artistName,
+        }),
+      );
+    } catch (e) {
+      debugPrint('Error al guardar letra en disco: $e');
+    }
+  }
+
+  static Future<LyricsData?> _readCache(int songId) async {
+    try {
+      final file = await _cacheFile(songId);
+      if (await file.exists()) {
+        final rawJson = await file.readAsString();
+        final map = jsonDecode(rawJson) as Map<String, dynamic>;
+        final raw = map['raw'] as String?;
+        if (raw == null || raw.isEmpty) return null;
+        final parsed = parse(
+          raw,
+          trackName: map['trackName'] as String?,
+          artistName: map['artistName'] as String?,
+        );
+        return parsed.isEmpty ? null : parsed;
+      }
+
+      // Migración transparente desde SharedPreferences si existía caché previo
+      final prefs = await SharedPreferences.getInstance();
+      final legacyKey = '$_legacyCachePrefix$songId';
+      final legacyJson = prefs.getString(legacyKey);
+      if (legacyJson != null) {
+        final map = jsonDecode(legacyJson) as Map<String, dynamic>;
+        final raw = map['raw'] as String?;
+        await prefs.remove(legacyKey);
+        if (raw != null && raw.isNotEmpty) {
+          final trackName = map['trackName'] as String?;
+          final artistName = map['artistName'] as String?;
+          final parsed = parse(
+            raw,
+            trackName: trackName,
+            artistName: artistName,
+          );
+          if (!parsed.isEmpty) {
+            await _writeCacheFile(
+              songId,
+              raw: raw,
+              trackName: trackName,
+              artistName: artistName,
+            );
+            return parsed;
+          }
+        }
+      }
+      return null;
     } catch (_) {
       return null;
     }

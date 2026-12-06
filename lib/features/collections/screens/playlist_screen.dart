@@ -25,7 +25,7 @@ class PlaylistScreen extends StatelessWidget {
       );
     }
 
-    final songs = context.read<LibraryProvider>().songsFor(playlist.songIds);
+    final songs = context.watch<LibraryProvider>().songsFor(playlist.songIds);
     final player = context.read<PlayerProvider>();
     final currentId =
         context.select<PlayerProvider, int?>((p) => p.current?.id);
