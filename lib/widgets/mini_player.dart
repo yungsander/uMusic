@@ -18,6 +18,40 @@ class MiniPlayer extends StatefulWidget {
 
 class _MiniPlayerState extends State<MiniPlayer> {
   double _dragDx = 0.0;
+  int? _paletteSongId;
+  ArtworkPalette? _palette;
+
+  @override
+  void initState() {
+    super.initState();
+    ArtworkCache.revision.addListener(_onArtworkRevision);
+  }
+
+  @override
+  void dispose() {
+    ArtworkCache.revision.removeListener(_onArtworkRevision);
+    super.dispose();
+  }
+
+  void _onArtworkRevision() {
+    if (!mounted || _paletteSongId == null) return;
+    setState(() {
+      _paletteSongId = null;
+    });
+  }
+
+  void _syncPalette(int songId) {
+    if (_paletteSongId == songId) return;
+    _paletteSongId = songId;
+    if (ArtworkPaletteCache.has(songId)) {
+      _palette = ArtworkPaletteCache.peek(songId);
+      return;
+    }
+    ArtworkPaletteCache.forSong(songId).then((palette) {
+      if (!mounted || _paletteSongId != songId) return;
+      setState(() => _palette = palette);
+    });
+  }
 
   void _openPlayer(BuildContext context) {
     Navigator.of(context).push(
@@ -62,6 +96,11 @@ class _MiniPlayerState extends State<MiniPlayer> {
     final player = context.watch<PlayerProvider>();
     final song = player.current;
 
+    if (song == null) {
+      _paletteSongId = null;
+      _palette = null;
+    }
+
     return AnimatedSize(
       duration: const Duration(milliseconds: 250),
       curve: Curves.easeOut,
@@ -72,116 +111,134 @@ class _MiniPlayerState extends State<MiniPlayer> {
   }
 
   Widget _bar(BuildContext context, PlayerProvider player, SongModel song) {
-    final c = context.aero;
+    _syncPalette(song.id);
 
-    return SafeArea(
-      top: false,
-      child: Padding(
-        padding: const EdgeInsets.fromLTRB(12, 0, 12, 8),
-        child: GestureDetector(
-          onVerticalDragEnd: (details) {
-            if ((details.primaryVelocity ?? 0.0) < -220) {
-              HapticFeedback.lightImpact();
-              _openPlayer(context);
-            }
-          },
-          onHorizontalDragUpdate: (details) {
-            setState(() {
-              _dragDx = (_dragDx + details.delta.dx).clamp(-100.0, 100.0);
-            });
-          },
-          onHorizontalDragEnd: (details) => _handleHorizontalEnd(details, player),
-          onHorizontalDragCancel: () {
-            if (_dragDx != 0.0) setState(() => _dragDx = 0.0);
-          },
-          child: AnimatedContainer(
-            duration: _dragDx == 0.0
-                ? const Duration(milliseconds: 200)
-                : Duration.zero,
-            curve: Curves.easeOutCubic,
-            transform: Matrix4.translationValues(_dragDx * 0.22, 0, 0),
-            child: GlassCard(
-              blur: false,
-              padding: EdgeInsets.zero,
-              radius: 20,
-              child: Material(
-                type: MaterialType.transparency,
-                child: InkWell(
-                  onTap: () => _openPlayer(context),
-                  child: Column(
-                    mainAxisSize: MainAxisSize.min,
-                    children: [
-                      const _MiniProgress(),
-                      Padding(
-                        padding: const EdgeInsets.symmetric(
-                            horizontal: 12, vertical: 8),
-                        child: Row(
+    return DynamicAeroScope(
+      palette: _palette,
+      child: Builder(
+        builder: (context) {
+          final c = context.aero;
+
+          return SafeArea(
+            top: false,
+            child: Padding(
+              padding: const EdgeInsets.fromLTRB(12, 0, 12, 8),
+              child: GestureDetector(
+                onVerticalDragEnd: (details) {
+                  if ((details.primaryVelocity ?? 0.0) < -220) {
+                    HapticFeedback.lightImpact();
+                    _openPlayer(context);
+                  }
+                },
+                onHorizontalDragUpdate: (details) {
+                  setState(() {
+                    _dragDx =
+                        (_dragDx + details.delta.dx).clamp(-100.0, 100.0);
+                  });
+                },
+                onHorizontalDragEnd: (details) =>
+                    _handleHorizontalEnd(details, player),
+                onHorizontalDragCancel: () {
+                  if (_dragDx != 0.0) setState(() => _dragDx = 0.0);
+                },
+                child: AnimatedContainer(
+                  duration: _dragDx == 0.0
+                      ? const Duration(milliseconds: 200)
+                      : Duration.zero,
+                  curve: Curves.easeOutCubic,
+                  transform: Matrix4.translationValues(_dragDx * 0.22, 0, 0),
+                  child: GlassCard(
+                    blur: false,
+                    padding: EdgeInsets.zero,
+                    radius: 20,
+                    child: Material(
+                      type: MaterialType.transparency,
+                      child: InkWell(
+                        onTap: () => _openPlayer(context),
+                        child: Column(
+                          mainAxisSize: MainAxisSize.min,
                           children: [
-                            AnimatedSwitcher(
-                              duration: const Duration(milliseconds: 250),
-                              child: SongArtwork(
-                                key: ValueKey(song.id),
-                                id: song.id,
-                                size: 44,
-                                radius: 10,
-                              ),
-                            ),
-                            const SizedBox(width: 12),
-                            Expanded(
-                              child: Column(
-                                crossAxisAlignment: CrossAxisAlignment.start,
+                            const _MiniProgress(),
+                            Padding(
+                              padding: const EdgeInsets.symmetric(
+                                  horizontal: 12, vertical: 8),
+                              child: Row(
                                 children: [
-                                  Text(
-                                    song.title,
-                                    maxLines: 1,
-                                    overflow: TextOverflow.ellipsis,
-                                    style: TextStyle(
-                                      fontSize: 14,
-                                      fontWeight: FontWeight.w600,
-                                      color: c.textPrimary,
+                                  AnimatedSwitcher(
+                                    duration:
+                                        const Duration(milliseconds: 250),
+                                    child: SongArtwork(
+                                      key: ValueKey(song.id),
+                                      id: song.id,
+                                      size: 44,
+                                      radius: 10,
                                     ),
                                   ),
-                                  Text(
-                                    song.artistName,
-                                    maxLines: 1,
-                                    overflow: TextOverflow.ellipsis,
-                                    style: TextStyle(
-                                      fontSize: 12,
-                                      color: c.textSecondary,
+                                  const SizedBox(width: 12),
+                                  Expanded(
+                                    child: Column(
+                                      crossAxisAlignment:
+                                          CrossAxisAlignment.start,
+                                      children: [
+                                        Text(
+                                          song.title,
+                                          maxLines: 1,
+                                          overflow: TextOverflow.ellipsis,
+                                          style: TextStyle(
+                                            fontSize: 14,
+                                            fontWeight: FontWeight.w600,
+                                            color: c.textPrimary,
+                                          ),
+                                        ),
+                                        Text(
+                                          song.artistName,
+                                          maxLines: 1,
+                                          overflow: TextOverflow.ellipsis,
+                                          style: TextStyle(
+                                            fontSize: 12,
+                                            color: c.textSecondary,
+                                          ),
+                                        ),
+                                      ],
                                     ),
+                                  ),
+                                  IconButton(
+                                    onPressed: player.togglePlay,
+                                    icon: AnimatedSwitcher(
+                                      duration:
+                                          const Duration(milliseconds: 200),
+                                      transitionBuilder: (child, anim) =>
+                                          ScaleTransition(
+                                              scale: anim, child: child),
+                                      child: Icon(
+                                        player.isPlaying
+                                            ? Icons.pause
+                                            : Icons.play_arrow,
+                                        key: ValueKey(player.isPlaying),
+                                        color: c.textPrimary,
+                                      ),
+                                    ),
+                                  ),
+                                  IconButton(
+                                    icon: Icon(
+                                      Icons.skip_next,
+                                      color: c.textPrimary,
+                                    ),
+                                    onPressed: player.next,
                                   ),
                                 ],
                               ),
                             ),
-                            IconButton(
-                              onPressed: player.togglePlay,
-                              icon: AnimatedSwitcher(
-                                duration: const Duration(milliseconds: 200),
-                                transitionBuilder: (child, anim) =>
-                                    ScaleTransition(scale: anim, child: child),
-                                child: Icon(
-                                  player.isPlaying
-                                      ? Icons.pause
-                                      : Icons.play_arrow,
-                                  key: ValueKey(player.isPlaying),
-                                  color: c.textPrimary,
-                                ),
-                              ),
-                            ),
-                            IconButton(
-                              icon: Icon(Icons.skip_next, color: c.textPrimary),
-                              onPressed: player.next,
-                            ),
                           ],
                         ),
                       ),
-                    ],
+                    ),
                   ),
                 ),
               ),
             ),
-          ),
-        ),
+          );
+        },
       ),
     );
   }
