@@ -8,6 +8,7 @@ import 'package:on_audio_query/on_audio_query.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 import '../../../core/utils/song_utils.dart';
 import '../../audio/audio_settings.dart';
+import '../../collections/providers/playlists_provider.dart';
 import '../services/audio_handler.dart';
 import '../services/crossfade_engine.dart';
 
@@ -18,6 +19,7 @@ class PlayerProvider extends ChangeNotifier
 
   final AudioPlayer _player;
   final AudioSettings _settings;
+  final PlaylistsProvider? _collections;
   final Random _random = Random();
   late final CrossfadeEngine _engine;
   Timer? _ticker;
@@ -28,6 +30,13 @@ class PlayerProvider extends ChangeNotifier
   bool _lastOverlap = true;
   double _lastSpeed = 1.0;
   double _lastPitch = 1.0;
+
+  // Seguimiento de estadísticas de escucha
+  int? _trackedSongId;
+  int _songListenedMs = 0;
+  bool _songPlayCounted = false;
+  Duration? _lastPosForStats;
+  bool _statsDirty = false;
 
   // Temporizador de apagado
   DateTime? _sleepEndTime;
@@ -61,8 +70,11 @@ class PlayerProvider extends ChangeNotifier
   Stream<Duration> get positionStream => _player.positionStream;
   Stream<Duration?> get durationStream => _player.durationStream;
 
-  PlayerProvider(UMusicAudioHandler handler, this._settings)
-      : _player = handler.player {
+  PlayerProvider(
+    UMusicAudioHandler handler,
+    this._settings, [
+    this._collections,
+  ]) : _player = handler.player {
     handler.bindDelegate(this);
     _lastFadeSeconds = _settings.crossfadeSeconds;
     _lastOverlap = _settings.crossfadeOverlap;
@@ -96,6 +108,11 @@ class PlayerProvider extends ChangeNotifier
       }
       notifyListeners();
       if (wasPlaying && !isPlaying) {
+        _lastPosForStats = null;
+        if (_statsDirty) {
+          _statsDirty = false;
+          unawaited(_collections?.flushStats());
+        }
         // Si estaba mezclando, la mezcla se corta al pausar
         unawaited(_engine.cancel());
         _savePlayback();
@@ -125,13 +142,19 @@ class PlayerProvider extends ChangeNotifier
       },
     );
 
-    // Mientras suena, guarda la posición cada 5 segundos
+    // Mientras suena, guarda la posición y las estadísticas cada 5 segundos
     _ticker = Timer.periodic(const Duration(seconds: 5), (_) {
       if (isPlaying) _savePlayback();
+      if (_statsDirty) {
+        _statsDirty = false;
+        unawaited(_collections?.flushStats());
+      }
     });
 
-    // Crossfade: mezcla real o fundido simple, según el ajuste
+    // Crossfade y estadísticas de reproducción
     _player.positionStream.listen((position) {
+      _trackListening(position);
+
       final inSleepFade =
           sleepRemaining != null && sleepRemaining!.inMilliseconds <= 10000;
       if (_settings.crossfadeOverlap && !inSleepFade) {
@@ -141,6 +164,50 @@ class PlayerProvider extends ChangeNotifier
       }
     });
     _settings.addListener(_onSettingsChanged);
+  }
+
+  void _trackListening(Duration position) {
+    final song = current;
+    final collections = _collections;
+    if (!isPlaying || song == null || collections == null) {
+      _lastPosForStats = null;
+      return;
+    }
+
+    if (_trackedSongId != song.id) {
+      _trackedSongId = song.id;
+      _songListenedMs = 0;
+      _songPlayCounted = false;
+      _lastPosForStats = position;
+      return;
+    }
+
+    final prev = _lastPosForStats;
+    _lastPosForStats = position;
+    if (prev == null) return;
+
+    final deltaMs = position.inMilliseconds - prev.inMilliseconds;
+    if (deltaMs > 0 && deltaMs <= 2500) {
+      _songListenedMs += deltaMs;
+      collections.addListeningTime(deltaMs);
+      _statsDirty = true;
+
+      final totalMs = song.duration ?? _player.duration?.inMilliseconds ?? 0;
+      final thresholdMs = totalMs > 0
+          ? max(2000, min(10000, (totalMs * 0.4).round()))
+          : 10000;
+
+      if (!_songPlayCounted && _songListenedMs >= thresholdMs) {
+        _songPlayCounted = true;
+        collections.recordPlay(song.id);
+      }
+    } else if (deltaMs < -2000 &&
+        _songPlayCounted &&
+        position.inMilliseconds < 1500) {
+      // Si la canción se repite desde el inicio, permite contabilizar la nueva vuelta
+      _songListenedMs = 0;
+      _songPlayCounted = false;
+    }
   }
 
   Future<void> _applyPlaybackParams() async {
@@ -545,6 +612,7 @@ class PlayerProvider extends ChangeNotifier
 
   Future<void> seek(Duration position) async {
     await _engine.cancel();
+    _lastPosForStats = position;
     await _player.seek(position);
     if (!_settings.crossfadeOverlap) {
       _applyFade(position);
@@ -820,6 +888,9 @@ class PlayerProvider extends ChangeNotifier
 
   @override
   void dispose() {
+    if (_statsDirty) {
+      unawaited(_collections?.flushStats());
+    }
     _settings.removeListener(_onSettingsChanged);
     _ticker?.cancel();
     _sleepTimer?.cancel();

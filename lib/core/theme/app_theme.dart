@@ -502,7 +502,8 @@ class AeroThemeScope extends InheritedWidget {
       oldWidget.colors != colors;
 }
 
-/// Interpola suavemente los colores Aero cuando cambia la paleta de portada.
+/// Interpola suavemente los colores Aero y el color primario de Material
+/// cuando cambia la paleta de portada.
 class DynamicAeroScope extends StatelessWidget {
   final ArtworkPalette? palette;
   final Widget child;
@@ -517,7 +518,8 @@ class DynamicAeroScope extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    final isDark = Theme.of(context).brightness == Brightness.dark;
+    final baseTheme = Theme.of(context);
+    final isDark = baseTheme.brightness == Brightness.dark;
     final target = palette == null
         ? (isDark ? AeroColors.dark : AeroColors.light)
         : AeroColors.fromPalette(palette!, isDark: isDark);
@@ -528,7 +530,20 @@ class DynamicAeroScope extends StatelessWidget {
       curve: Curves.easeOutCubic,
       builder: (_, colors, child) => AeroThemeScope(
         colors: colors,
-        child: child!,
+        child: Theme(
+          data: baseTheme.copyWith(
+            colorScheme: baseTheme.colorScheme.copyWith(
+              primary: colors.primary,
+              onPrimary: colors.onPrimary,
+            ),
+            iconTheme: IconThemeData(color: colors.textPrimary),
+            dividerColor: colors.border,
+            appBarTheme: baseTheme.appBarTheme.copyWith(
+              foregroundColor: colors.textPrimary,
+            ),
+          ),
+          child: child!,
+        ),
       ),
       child: child,
     );

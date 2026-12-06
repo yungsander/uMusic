@@ -46,6 +46,8 @@ class SettingsScreen extends StatelessWidget {
         children: [
           _sectionLabel(c, 'APARIENCIA'),
           const _ThemeTile(),
+          const SizedBox(height: 10),
+          const _DynamicColorsTile(),
           const SizedBox(height: 20),
           _sectionLabel(c, 'AUDIO'),
           GlassTile(
@@ -256,6 +258,60 @@ class _ThemeTileState extends State<_ThemeTile> {
             value: _isDark,
             activeThumbColor: c.primary,
             onChanged: (_) => _toggle(),
+          ),
+        ],
+      ),
+    );
+  }
+}
+
+class _DynamicColorsTile extends StatelessWidget {
+  const _DynamicColorsTile();
+
+  @override
+  Widget build(BuildContext context) {
+    final c = context.aero;
+    final theme = context.watch<ThemeController>();
+    final enabled = theme.dynamicColors;
+
+    return GlassTile(
+      onTap: () => theme.setDynamicColors(!enabled),
+      child: Row(
+        children: [
+          Icon(
+            Icons.palette_outlined,
+            color: c.primary,
+          ),
+          const SizedBox(width: 14),
+          Expanded(
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                Text(
+                  'Colores dinámicos',
+                  style: TextStyle(
+                    fontSize: 15,
+                    fontWeight: FontWeight.w600,
+                    color: c.textPrimary,
+                  ),
+                ),
+                const SizedBox(height: 2),
+                Text(
+                  enabled
+                      ? 'Activado · Adapta la interfaz a la carátula'
+                      : 'Desactivado · Paleta Frutiger Aero clásica',
+                  style: TextStyle(
+                    fontSize: 12.5,
+                    color: c.textSecondary,
+                  ),
+                ),
+              ],
+            ),
+          ),
+          Switch(
+            value: enabled,
+            activeThumbColor: c.primary,
+            onChanged: theme.setDynamicColors,
           ),
         ],
       ),

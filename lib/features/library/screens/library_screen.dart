@@ -6,6 +6,7 @@ import '../../../widgets/aero.dart';
 import '../../../widgets/mini_player.dart';
 import '../../collections/providers/playlists_provider.dart';
 import '../../collections/screens/playlist_screen.dart';
+import '../../collections/screens/smart_playlist_screen.dart';
 import '../../collections/widgets/name_dialog.dart';
 import '../../collections/widgets/playlist_tile.dart';
 import '../../player/providers/player_provider.dart';
@@ -209,7 +210,7 @@ class _LibraryScreenState extends State<LibraryScreen> {
     );
   }
 
-  // ---------- Playlists ----------
+  // ---------- Playlists y estadísticas ----------
 
   Widget _playlistsView(LibraryProvider lib) {
     final collections = context.watch<PlaylistsProvider>();
@@ -218,14 +219,56 @@ class _LibraryScreenState extends State<LibraryScreen> {
         .where((p) => q.isEmpty || normalize(p.name).contains(q))
         .toList();
 
+    final showSmartSection = q.isEmpty;
+    final headerCount = showSmartSection ? 4 : 1;
+
     return ListView.builder(
       keyboardDismissBehavior: ScrollViewKeyboardDismissBehavior.onDrag,
       padding: const EdgeInsets.only(top: 4, bottom: 12),
-      itemCount: items.length + 1,
+      itemCount: items.length + headerCount,
       itemBuilder: (_, i) {
-        if (i == 0) return _newPlaylistTile(collections);
+        if (showSmartSection) {
+          if (i == 0) return _listeningStatsCard(collections);
+          if (i == 1) {
+            final count = lib.songsFor(collections.mostPlayedIds).length;
+            return _smartPlaylistTile(
+              icon: Icons.local_fire_department_rounded,
+              title: 'Más reproducidas',
+              subtitle: count == 0
+                  ? 'Sin registros aún'
+                  : '$count ${count == 1 ? 'canción' : 'canciones'}',
+              onTap: () => Navigator.of(context).push(
+                MaterialPageRoute(
+                  builder: (_) => const SmartPlaylistScreen(
+                    type: SmartPlaylistType.mostPlayed,
+                  ),
+                ),
+              ),
+            );
+          }
+          if (i == 2) {
+            final count = lib.songsFor(collections.recentlyPlayedIds).length;
+            return _smartPlaylistTile(
+              icon: Icons.history_rounded,
+              title: 'Escuchadas recientemente',
+              subtitle: count == 0
+                  ? 'Historial vacío'
+                  : '$count ${count == 1 ? 'canción' : 'canciones'}',
+              onTap: () => Navigator.of(context).push(
+                MaterialPageRoute(
+                  builder: (_) => const SmartPlaylistScreen(
+                    type: SmartPlaylistType.recentlyPlayed,
+                  ),
+                ),
+              ),
+            );
+          }
+          if (i == 3) return _newPlaylistTile(collections);
+        } else if (i == 0) {
+          return _newPlaylistTile(collections);
+        }
 
-        final p = items[i - 1];
+        final p = items[i - headerCount];
         final songs = lib.songsFor(p.songIds);
         return PlaylistTile(
           playlist: p,
@@ -247,6 +290,216 @@ class _LibraryScreenState extends State<LibraryScreen> {
         );
       },
     );
+  }
+
+  String _formatListeningDuration(int totalMs) {
+    final totalMin = totalMs ~/ 60000;
+    if (totalMin < 1) return '< 1 min';
+    final hours = totalMin ~/ 60;
+    final mins = totalMin % 60;
+    if (hours == 0) return '$mins min';
+    if (mins == 0) return '$hours h';
+    return '$hours h $mins m';
+  }
+
+  Widget _listeningStatsCard(PlaylistsProvider collections) {
+    final c = context.aero;
+    final hasStats =
+        collections.totalPlays > 0 || collections.totalListeningMs > 0;
+
+    return Padding(
+      padding: const EdgeInsets.fromLTRB(14, 4, 14, 6),
+      child: GlassCard(
+        blur: false,
+        radius: 22,
+        padding: const EdgeInsets.fromLTRB(16, 12, 10, 14),
+        child: Column(
+          crossAxisAlignment: CrossAxisAlignment.start,
+          children: [
+            Row(
+              children: [
+                Icon(Icons.insights_rounded, size: 18, color: c.primary),
+                const SizedBox(width: 8),
+                Expanded(
+                  child: Text(
+                    'Tu actividad de escucha',
+                    style: TextStyle(
+                      fontSize: 13.5,
+                      fontWeight: FontWeight.w700,
+                      color: c.textPrimary,
+                    ),
+                  ),
+                ),
+                if (hasStats)
+                  IconButton(
+                    tooltip: 'Restablecer estadísticas',
+                    visualDensity: VisualDensity.compact,
+                    icon: Icon(
+                      Icons.refresh_rounded,
+                      size: 18,
+                      color: c.textSecondary,
+                    ),
+                    onPressed: () => _confirmResetStats(collections),
+                  ),
+              ],
+            ),
+            const SizedBox(height: 10),
+            Row(
+              children: [
+                Expanded(
+                  child: _statMetric(
+                    c,
+                    value:
+                        _formatListeningDuration(collections.totalListeningMs),
+                    label: 'Tiempo escuchado',
+                  ),
+                ),
+                Container(width: 1, height: 28, color: c.border),
+                Expanded(
+                  child: _statMetric(
+                    c,
+                    value: collections.totalPlays.toString(),
+                    label: 'Reproducciones',
+                  ),
+                ),
+                Container(width: 1, height: 28, color: c.border),
+                Expanded(
+                  child: _statMetric(
+                    c,
+                    value: collections.favoriteIds.length.toString(),
+                    label: 'Favoritas',
+                  ),
+                ),
+              ],
+            ),
+          ],
+        ),
+      ),
+    );
+  }
+
+  Widget _statMetric(
+    AeroColors c, {
+    required String value,
+    required String label,
+  }) {
+    return Column(
+      mainAxisSize: MainAxisSize.min,
+      children: [
+        Text(
+          value,
+          maxLines: 1,
+          overflow: TextOverflow.ellipsis,
+          style: TextStyle(
+            fontSize: 16,
+            fontWeight: FontWeight.w700,
+            color: c.primary,
+          ),
+        ),
+        const SizedBox(height: 2),
+        Text(
+          label,
+          maxLines: 1,
+          overflow: TextOverflow.ellipsis,
+          style: TextStyle(
+            fontSize: 11,
+            color: c.textSecondary,
+          ),
+        ),
+      ],
+    );
+  }
+
+  Widget _smartPlaylistTile({
+    required IconData icon,
+    required String title,
+    required String subtitle,
+    required VoidCallback onTap,
+  }) {
+    final c = context.aero;
+
+    return Padding(
+      padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 5),
+      child: GlassTile(
+        onTap: onTap,
+        child: Row(
+          children: [
+            Container(
+              width: 46,
+              height: 46,
+              decoration: BoxDecoration(
+                borderRadius: BorderRadius.circular(14),
+                gradient: LinearGradient(
+                  begin: Alignment.topLeft,
+                  end: Alignment.bottomRight,
+                  colors: [
+                    c.primary.withValues(alpha: 0.28),
+                    c.ribbonB.withValues(alpha: 0.18),
+                  ],
+                ),
+                border: Border.all(color: c.primary.withValues(alpha: 0.35)),
+              ),
+              child: Icon(icon, color: c.primary, size: 22),
+            ),
+            const SizedBox(width: 12),
+            Expanded(
+              child: Column(
+                crossAxisAlignment: CrossAxisAlignment.start,
+                children: [
+                  Text(
+                    title,
+                    maxLines: 1,
+                    overflow: TextOverflow.ellipsis,
+                    style: TextStyle(
+                      fontSize: 15,
+                      fontWeight: FontWeight.w600,
+                      color: c.textPrimary,
+                    ),
+                  ),
+                  const SizedBox(height: 2),
+                  Text(
+                    subtitle,
+                    maxLines: 1,
+                    overflow: TextOverflow.ellipsis,
+                    style: TextStyle(
+                      fontSize: 12.5,
+                      color: c.textSecondary,
+                    ),
+                  ),
+                ],
+              ),
+            ),
+            Icon(Icons.chevron_right_rounded, color: c.textSecondary),
+          ],
+        ),
+      ),
+    );
+  }
+
+  Future<void> _confirmResetStats(PlaylistsProvider collections) async {
+    final ok = await showDialog<bool>(
+      context: context,
+      builder: (ctx) => AlertDialog(
+        title: const Text('Restablecer estadísticas'),
+        content: const Text(
+          'Se pondrán a cero el tiempo escuchado, el conteo de '
+          'reproducciones y el historial reciente.',
+        ),
+        actions: [
+          TextButton(
+            onPressed: () => Navigator.of(ctx).pop(false),
+            child: const Text('Cancelar'),
+          ),
+          FilledButton(
+            onPressed: () => Navigator.of(ctx).pop(true),
+            child: const Text('Restablecer'),
+          ),
+        ],
+      ),
+    );
+    if (ok == true) {
+      await collections.resetStats();
+    }
   }
 
   Widget _newPlaylistTile(PlaylistsProvider collections) {
