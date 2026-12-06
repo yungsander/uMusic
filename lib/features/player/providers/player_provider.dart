@@ -26,6 +26,8 @@ class PlayerProvider extends ChangeNotifier
   double _lastVolume = 1.0;
   int _lastFadeSeconds = 0;
   bool _lastOverlap = true;
+  double _lastSpeed = 1.0;
+  double _lastPitch = 1.0;
 
   // Temporizador de apagado
   DateTime? _sleepEndTime;
@@ -64,6 +66,8 @@ class PlayerProvider extends ChangeNotifier
     handler.bindDelegate(this);
     _lastFadeSeconds = _settings.crossfadeSeconds;
     _lastOverlap = _settings.crossfadeOverlap;
+    _lastSpeed = _settings.speed;
+    _lastPitch = _settings.pitch;
 
     _engine = CrossfadeEngine(
       main: _player,
@@ -137,6 +141,15 @@ class PlayerProvider extends ChangeNotifier
       }
     });
     _settings.addListener(_onSettingsChanged);
+  }
+
+  Future<void> _applyPlaybackParams() async {
+    try {
+      await _player.setSpeed(_settings.speed);
+      await _player.setPitch(_settings.pitch);
+    } catch (e) {
+      debugPrint('Error al aplicar velocidad o tono: $e');
+    }
   }
 
   // ---------- Temporizador de apagado ----------
@@ -253,12 +266,21 @@ class PlayerProvider extends ChangeNotifier
     _savePlayback();
   }
 
-  // ---------- Fundido simple (cuando no se superponen) ----------
+  // ---------- Fundido simple y actualización de parámetros ----------
 
   void _onSettingsChanged() {
-    final changed = _settings.crossfadeSeconds != _lastFadeSeconds ||
+    if ((_settings.speed - _lastSpeed).abs() >= 0.001) {
+      _lastSpeed = _settings.speed;
+      unawaited(_player.setSpeed(_settings.speed));
+    }
+    if ((_settings.pitch - _lastPitch).abs() >= 0.001) {
+      _lastPitch = _settings.pitch;
+      unawaited(_player.setPitch(_settings.pitch));
+    }
+
+    final fadeChanged = _settings.crossfadeSeconds != _lastFadeSeconds ||
         _settings.crossfadeOverlap != _lastOverlap;
-    if (!changed) return;
+    if (!fadeChanged) return;
     _lastFadeSeconds = _settings.crossfadeSeconds;
     _lastOverlap = _settings.crossfadeOverlap;
 
@@ -408,6 +430,7 @@ class PlayerProvider extends ChangeNotifier
         );
         if (id != _loadId) return;
         await _player.setLoopMode(loopMode);
+        await _applyPlaybackParams();
         _settings.initEqualizer();
       } on PlayerInterruptedException {
         return;
@@ -457,6 +480,7 @@ class PlayerProvider extends ChangeNotifier
       notifyListeners();
       _saveQueue();
       _savePlayback();
+      await _applyPlaybackParams();
       _settings.initEqualizer();
 
       // Sin await: play() solo termina cuando la reproducción se pausa o acaba

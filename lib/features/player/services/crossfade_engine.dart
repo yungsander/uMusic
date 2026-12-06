@@ -31,11 +31,14 @@ class CrossfadeEngine {
 
   // El auxiliar se crea solo cuando hace falta
   final AndroidEqualizer _ghostEq = AndroidEqualizer();
+  final AndroidLoudnessEnhancer _ghostLoudness = AndroidLoudnessEnhancer();
   AudioPlayer? _ghostPlayer;
   AudioPlayer get _ghost => _ghostPlayer ??= AudioPlayer(
         handleInterruptions: false,
         handleAudioSessionActivation: false,
-        audioPipeline: AudioPipeline(androidAudioEffects: [_ghostEq]),
+        audioPipeline: AudioPipeline(
+          androidAudioEffects: [_ghostEq, _ghostLoudness],
+        ),
       );
 
   int? _preparedSongId;
@@ -52,7 +55,7 @@ class CrossfadeEngine {
   void _onSettingsChanged() {
     if (_ghostPlayer != null &&
         (_preparing || _preparedSongId != null || _active)) {
-      unawaited(_mirrorEqualizer());
+      unawaited(_mirrorAudioEffects());
     }
   }
 
@@ -78,9 +81,11 @@ class CrossfadeEngine {
       return;
     }
 
-    // 2) Programa el inicio de la mezcla con precisión
+    // 2) Programa el inicio de la mezcla con precisión (compensando velocidad)
     if (_triggerTimer == null && remaining <= fadeMs + 1000) {
-      final delay = math.max(0, remaining - fadeMs - _ghostLatencyMs);
+      final speed = settings.speed > 0 ? settings.speed : 1.0;
+      final rawDelay = remaining - fadeMs - _ghostLatencyMs;
+      final delay = math.max(0, (rawDelay / speed).round());
       _triggerTimer = Timer(Duration(milliseconds: delay), () {
         _triggerTimer = null;
         _start(total, fadeMs);
@@ -99,7 +104,7 @@ class CrossfadeEngine {
         initialPosition: Duration(milliseconds: total.inMilliseconds - fadeMs),
         preload: true,
       );
-      await _mirrorEqualizer();
+      await _mirrorAudioEffects();
       if (run != _runId) return;
       _preparedSongId = song.id;
       _preparedFadeMs = fadeMs;
@@ -148,10 +153,11 @@ class CrossfadeEngine {
       if (run != _runId) return;
 
       // Mezcla larga: lo que queda de la cola dura hasta que el auxiliar termina
-      final tailMs = (total.inMilliseconds - ghost.position.inMilliseconds)
-          .clamp(300, fadeMs)
-          .toInt();
-      await _ramp(run, tailMs);
+      final speed = settings.speed > 0 ? settings.speed : 1.0;
+      final audioTailMs = (total.inMilliseconds - ghost.position.inMilliseconds)
+          .clamp(300, fadeMs);
+      final realTailMs = math.max(250, (audioTailMs / speed).round());
+      await _ramp(run, realTailMs);
     } catch (e) {
       debugPrint('Crossfade: error durante la mezcla: $e');
     } finally {
@@ -198,13 +204,28 @@ class CrossfadeEngine {
     } catch (_) {}
   }
 
-  /// Copia el ecualizador del principal al auxiliar, para que el final de la
-  /// canción no cambie de timbre durante la mezcla.
-  Future<void> _mirrorEqualizer() async {
-    if (defaultTargetPlatform != TargetPlatform.android ||
-        _ghostPlayer == null) {
-      return;
+  /// Copia ecualizador, realce de volumen, velocidad y tono al auxiliar.
+  Future<void> _mirrorAudioEffects() async {
+    final ghost = _ghostPlayer;
+    if (ghost == null) return;
+
+    try {
+      await ghost.setSpeed(settings.speed);
+      await ghost.setPitch(settings.pitch);
+    } catch (e) {
+      debugPrint('Crossfade: no se pudo copiar velocidad/tono: $e');
     }
+
+    if (defaultTargetPlatform != TargetPlatform.android) return;
+
+    try {
+      final active = settings.loudnessGain > 0.05;
+      await _ghostLoudness.setTargetGain(settings.loudnessGain);
+      await _ghostLoudness.setEnabled(active);
+    } catch (e) {
+      debugPrint('Crossfade: no se pudo copiar Loudness Enhancer: $e');
+    }
+
     try {
       final params = await _ghostEq.parameters;
       final gains = settings.currentGains();

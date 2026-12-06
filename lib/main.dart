@@ -26,7 +26,10 @@ Future<void> main() async {
     ),
   );
 
-  final audioSettings = AudioSettings(handler.equalizer);
+  final audioSettings = AudioSettings(
+    handler.equalizer,
+    handler.loudnessEnhancer,
+  );
   await audioSettings.load();
 
   runApp(

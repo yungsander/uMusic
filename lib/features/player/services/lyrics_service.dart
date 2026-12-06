@@ -4,6 +4,7 @@ import 'package:audio_metadata_reader/audio_metadata_reader.dart';
 import 'package:flutter/foundation.dart';
 import 'package:on_audio_query/on_audio_query.dart';
 import 'package:path_provider/path_provider.dart';
+import 'package:permission_handler/permission_handler.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 
 class LyricLine {
@@ -82,6 +83,89 @@ class LyricsService {
     } catch (_) {}
   }
 
+  /// Formatea la letra actual en estándar LRC aplicando el [offsetMs] calibrado.
+  static String formatLrc(
+    LyricsData data, {
+    SongModel? song,
+    int offsetMs = 0,
+  }) {
+    final buffer = StringBuffer();
+    final title = (data.trackName ?? song?.title ?? '').trim();
+    final artist = (data.artistName ?? song?.artist ?? '').trim();
+
+    if (title.isNotEmpty) buffer.writeln('[ti:$title]');
+    if (artist.isNotEmpty && artist != '<unknown>') {
+      buffer.writeln('[ar:$artist]');
+    }
+    buffer.writeln('[by:uMusic]');
+
+    if (!data.isSynced) {
+      for (final line in data.lines) {
+        buffer.writeln(line.text);
+      }
+      return buffer.toString().trimRight();
+    }
+
+    for (final line in data.lines) {
+      final shifted = line.time - Duration(milliseconds: offsetMs);
+      final clamped = shifted.isNegative ? Duration.zero : shifted;
+
+      final minutes = clamped.inMinutes.toString().padLeft(2, '0');
+      final seconds = clamped.inSeconds.remainder(60).toString().padLeft(2, '0');
+      final hundredths =
+          (clamped.inMilliseconds.remainder(1000) ~/ 10).toString().padLeft(2, '0');
+      final text = line.text == '•••' ? '' : line.text;
+
+      buffer.writeln('[$minutes:$seconds.$hundredths]$text');
+    }
+
+    return buffer.toString().trimRight();
+  }
+
+  static Future<bool> _ensureStorageAccess() async {
+    if (defaultTargetPlatform != TargetPlatform.android) return true;
+    if (await Permission.manageExternalStorage.isGranted) return true;
+    final status = await Permission.manageExternalStorage.request();
+    return status.isGranted;
+  }
+
+  /// Exporta la letra como archivo `.lrc` junto al archivo de audio.
+  static Future<File> exportLrcFile(
+    SongModel song,
+    LyricsData data, {
+    int offsetMs = 0,
+  }) async {
+    final granted = await _ensureStorageAccess();
+    if (!granted) {
+      throw const FileSystemException(
+        'Se requiere permiso de almacenamiento para guardar el archivo .lrc',
+      );
+    }
+
+    final audioPath = song.data;
+    final dot = audioPath.lastIndexOf('.');
+    if (dot < 0) {
+      throw FileSystemException('Ruta de audio inválida', audioPath);
+    }
+
+    final lrcPath = '${audioPath.substring(0, dot)}.lrc';
+    final content = formatLrc(data, song: song, offsetMs: offsetMs);
+    final file = File(lrcPath);
+    await file.writeAsString(content, flush: true);
+
+    // Actualiza la caché en memoria con los tiempos ya calibrados
+    final reparsed = parse(
+      content,
+      trackName: data.trackName ?? song.title,
+      artistName: data.artistName ?? song.artist,
+    );
+    if (!reparsed.isEmpty) {
+      _memoryCache[song.id] = reparsed;
+    }
+
+    return file;
+  }
+
   /// Limpia títulos típicos descargados de YouTube/SnapTube y separa
   /// "Artista - Canción" cuando el artista figura como desconocido.
   static ({String title, String artist}) cleanMetadata(SongModel song) {
@@ -102,7 +186,11 @@ class LyricsService {
 
     // Elimina etiquetas entre paréntesis o corchetes típicas de YouTube
     final noiseBrackets = RegExp(
-      r'[\(\[\{][^\)\]\}]*\b(' r'official\vert{}video\vert{}audio\vert{}lyric\vert{}lyrics\vert{}letra\vert{}visualizer\vert{}sub\s*espa[ñn]ol\vert{}' r'subtitulad[ao]\vert{}en\s*vivo\vert{}live\vert{}hd\vert{}hq\vert{}4k\vert{}8k\vert{}remaster(ed)?\vert{}clip\vert{}mv\vert{}m/v\vert{}' r'prod\.?\vert{}explicit\vert{}clean\vert{}version\vert{}versi[oó]n' r')\b[^\)\]\}]*[\)\]\}]',
+      r'[\(\[\{][^\)\]\}]*\b('
+      r'official|video|audio|lyric|lyrics|letra|visualizer|sub\s*espa[ñn]ol|'
+      r'subtitulad[ao]|en\s*vivo|live|hd|hq|4k|8k|remaster(ed)?|clip|mv|m/v|'
+      r'prod\.?|explicit|clean|version|versi[oó]n'
+      r')\b[^\)\]\}]*[\)\]\}]',
       caseSensitive: false,
     );
     title = title.replaceAll(noiseBrackets, ' ');
@@ -123,7 +211,7 @@ class LyricsService {
     // Quita "ft. ..." o "feat. ..." del título para mejorar la coincidencia
     title = title
         .replaceAll(
-          RegExp(r'\s*[\(\[]?\b(ft\vert{}feat)\.?\s+[^\)\]]+[\)\]]?',
+          RegExp(r'\s*[\(\[]?\b(ft|feat)\.?\s+[^\)\]]+[\)\]]?',
               caseSensitive: false),
           '',
         )
@@ -177,7 +265,7 @@ class LyricsService {
 
     if (match == null || (!match.hasSynced && !match.hasPlain)) {
       final query = cleaned.artist.isNotEmpty
-          ? '${cleaned.artist}${cleaned.title}'
+          ? '${cleaned.artist} ${cleaned.title}'
           : cleaned.title;
       final candidates = await searchCandidates(query);
       match = _pickBestCandidate(candidates, durationSec);

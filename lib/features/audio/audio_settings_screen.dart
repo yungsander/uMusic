@@ -13,6 +13,9 @@ const Map<String, List<double>> _presets = {
   'Rock': [5, 3, -2, 3, 5],
 };
 
+const List<double> _speedPresets = [0.75, 1.0, 1.25, 1.5];
+const List<double> _pitchPresets = [0.85, 1.0, 1.15];
+
 class AudioSettingsScreen extends StatelessWidget {
   const AudioSettingsScreen({super.key});
 
@@ -29,6 +32,8 @@ class AudioSettingsScreen extends StatelessWidget {
         padding: const EdgeInsets.fromLTRB(16, 8, 16, 24),
         children: const [
           _CrossfadeCard(),
+          SizedBox(height: 16),
+          _PlaybackEffectsCard(),
           SizedBox(height: 16),
           _EqualizerCard(),
         ],
@@ -138,6 +143,251 @@ class _CrossfadeCard extends StatelessWidget {
           ),
         ],
       ),
+    );
+  }
+}
+
+// ---------- Velocidad, tono y Loudness Enhancer ----------
+
+class _PlaybackEffectsCard extends StatelessWidget {
+  const _PlaybackEffectsCard();
+
+  String _formatFactor(double value) {
+    final oneDecimal = (value * 100).round() % 10 == 0;
+    return '${value.toStringAsFixed(oneDecimal ? 1 : 2)}x';
+  }
+
+  String _formatGain(double db) {
+    if (db <= 0.05) return 'Desactivado';
+    final isWhole = db == db.roundToDouble();
+    return '+${db.toStringAsFixed(isWhole ? 0 : 1)} dB';
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final c = context.aero;
+    final settings = context.watch<AudioSettings>();
+    final speed = settings.speed;
+    final pitch = settings.pitch;
+    final loudness = settings.loudnessGain;
+
+    return GlassCard(
+      blur: false,
+      padding: const EdgeInsets.fromLTRB(20, 16, 20, 16),
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          Row(
+            children: [
+              Icon(Icons.speed_rounded, color: c.textSecondary),
+              const SizedBox(width: 10),
+              Expanded(
+                child: Text(
+                  'Velocidad y tono',
+                  style: TextStyle(
+                    fontSize: 18,
+                    fontWeight: FontWeight.w600,
+                    color: c.textPrimary,
+                  ),
+                ),
+              ),
+              if (settings.hasCustomPlaybackEffects)
+                TextButton(
+                  onPressed: settings.resetPlaybackEffects,
+                  style: TextButton.styleFrom(
+                    visualDensity: VisualDensity.compact,
+                    padding: const EdgeInsets.symmetric(horizontal: 10),
+                  ),
+                  child: Text(
+                    'Restablecer',
+                    style: TextStyle(
+                      fontSize: 13,
+                      fontWeight: FontWeight.w600,
+                      color: c.primary,
+                    ),
+                  ),
+                ),
+            ],
+          ),
+          const SizedBox(height: 12),
+
+          // Velocidad
+          Row(
+            children: [
+              Text(
+                'Velocidad',
+                style: TextStyle(
+                  fontSize: 15,
+                  fontWeight: FontWeight.w600,
+                  color: c.textPrimary,
+                ),
+              ),
+              const Spacer(),
+              Text(
+                _formatFactor(speed),
+                style: TextStyle(
+                  fontSize: 14,
+                  fontWeight: FontWeight.w600,
+                  color: (speed - 1.0).abs() < 0.01
+                      ? c.textSecondary
+                      : c.primary,
+                ),
+              ),
+            ],
+          ),
+          SliderTheme(
+            data: _sliderTheme(context, c),
+            child: Slider(
+              value: speed,
+              min: AudioSettings.minSpeed,
+              max: AudioSettings.maxSpeed,
+              divisions: 30,
+              onChanged: (v) => settings.setSpeed(v, persist: false),
+              onChangeEnd: (_) => settings.save(),
+            ),
+          ),
+          Wrap(
+            spacing: 8,
+            runSpacing: 6,
+            children: [
+              for (final preset in _speedPresets)
+                _FactorChip(
+                  label: _formatFactor(preset),
+                  selected: (speed - preset).abs() < 0.01,
+                  onTap: () => settings.setSpeed(preset),
+                ),
+            ],
+          ),
+
+          const SizedBox(height: 16),
+
+          // Tono (Pitch)
+          Row(
+            children: [
+              Text(
+                'Tono (Pitch)',
+                style: TextStyle(
+                  fontSize: 15,
+                  fontWeight: FontWeight.w600,
+                  color: c.textPrimary,
+                ),
+              ),
+              const Spacer(),
+              Text(
+                _formatFactor(pitch),
+                style: TextStyle(
+                  fontSize: 14,
+                  fontWeight: FontWeight.w600,
+                  color: (pitch - 1.0).abs() < 0.01
+                      ? c.textSecondary
+                      : c.primary,
+                ),
+              ),
+            ],
+          ),
+          SliderTheme(
+            data: _sliderTheme(context, c),
+            child: Slider(
+              value: pitch,
+              min: AudioSettings.minPitch,
+              max: AudioSettings.maxPitch,
+              divisions: 30,
+              onChanged: (v) => settings.setPitch(v, persist: false),
+              onChangeEnd: (_) => settings.save(),
+            ),
+          ),
+          Wrap(
+            spacing: 8,
+            runSpacing: 6,
+            children: [
+              for (final preset in _pitchPresets)
+                _FactorChip(
+                  label: _formatFactor(preset),
+                  selected: (pitch - preset).abs() < 0.01,
+                  onTap: () => settings.setPitch(preset),
+                ),
+            ],
+          ),
+
+          if (settings.loudnessSupported) ...[
+            const Divider(height: 28),
+            Row(
+              children: [
+                Icon(Icons.volume_up_rounded, size: 20, color: c.textSecondary),
+                const SizedBox(width: 8),
+                Expanded(
+                  child: Text(
+                    'Realce de volumen',
+                    style: TextStyle(
+                      fontSize: 16,
+                      fontWeight: FontWeight.w600,
+                      color: c.textPrimary,
+                    ),
+                  ),
+                ),
+                Text(
+                  _formatGain(loudness),
+                  style: TextStyle(
+                    fontSize: 14,
+                    fontWeight: FontWeight.w600,
+                    color: loudness > 0.05 ? c.primary : c.textSecondary,
+                  ),
+                ),
+              ],
+            ),
+            const SizedBox(height: 4),
+            Text(
+              'Amplifica pistas grabadas a bajo nivel mediante Loudness Enhancer.',
+              style: TextStyle(fontSize: 12.5, color: c.textSecondary),
+            ),
+            SliderTheme(
+              data: _sliderTheme(context, c),
+              child: Slider(
+                value: loudness,
+                min: 0.0,
+                max: AudioSettings.maxLoudnessGain,
+                divisions: 30,
+                onChanged: (v) => settings.setLoudnessGain(v, persist: false),
+                onChangeEnd: (_) => settings.save(),
+              ),
+            ),
+          ],
+        ],
+      ),
+    );
+  }
+}
+
+class _FactorChip extends StatelessWidget {
+  final String label;
+  final bool selected;
+  final VoidCallback onTap;
+
+  const _FactorChip({
+    required this.label,
+    required this.selected,
+    required this.onTap,
+  });
+
+  @override
+  Widget build(BuildContext context) {
+    final c = context.aero;
+
+    return ActionChip(
+      label: Text(
+        label,
+        style: TextStyle(
+          fontSize: 12.5,
+          fontWeight: selected ? FontWeight.w700 : FontWeight.w500,
+          color: selected ? c.primary : c.textPrimary,
+        ),
+      ),
+      backgroundColor:
+          selected ? c.primary.withValues(alpha: 0.16) : c.chipFill,
+      side: BorderSide(
+        color: selected ? c.primary : c.glassBorder,
+      ),
+      onPressed: onTap,
     );
   }
 }

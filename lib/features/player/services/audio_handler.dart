@@ -13,11 +13,14 @@ abstract class ExternalPlaybackDelegate {
 
 /// Conecta just_audio con la notificación y la pantalla de bloqueo.
 class UMusicAudioHandler extends BaseAudioHandler with SeekHandler {
-  /// Ecualizador de Android, conectado al reproductor mediante el pipeline.
+  /// Efectos de audio de Android conectados al reproductor mediante el pipeline.
   final AndroidEqualizer equalizer = AndroidEqualizer();
+  final AndroidLoudnessEnhancer loudnessEnhancer = AndroidLoudnessEnhancer();
 
   late final AudioPlayer player = AudioPlayer(
-    audioPipeline: AudioPipeline(androidAudioEffects: [equalizer]),
+    audioPipeline: AudioPipeline(
+      androidAudioEffects: [equalizer, loudnessEnhancer],
+    ),
   );
 
   ExternalPlaybackDelegate? _delegate;

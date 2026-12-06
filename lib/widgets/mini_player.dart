@@ -1,3 +1,4 @@
+import 'package:flutter/services.dart' show HapticFeedback;
 import 'package:material_ui/material_ui.dart';
 import 'package:on_audio_query/on_audio_query.dart';
 import 'package:provider/provider.dart';
@@ -8,8 +9,15 @@ import '../features/player/screens/player_screen.dart';
 import 'aero.dart';
 import 'song_artwork.dart';
 
-class MiniPlayer extends StatelessWidget {
+class MiniPlayer extends StatefulWidget {
   const MiniPlayer({super.key});
+
+  @override
+  State<MiniPlayer> createState() => _MiniPlayerState();
+}
+
+class _MiniPlayerState extends State<MiniPlayer> {
+  double _dragDx = 0.0;
 
   void _openPlayer(BuildContext context) {
     Navigator.of(context).push(
@@ -35,6 +43,20 @@ class MiniPlayer extends StatelessWidget {
     );
   }
 
+  void _handleHorizontalEnd(DragEndDetails details, PlayerProvider player) {
+    final velocity = details.primaryVelocity ?? 0.0;
+    final dx = _dragDx;
+    setState(() => _dragDx = 0.0);
+
+    if (velocity < -250 || dx < -55) {
+      HapticFeedback.selectionClick();
+      player.next();
+    } else if (velocity > 250 || dx > 55) {
+      HapticFeedback.selectionClick();
+      player.previous();
+    }
+  }
+
   @override
   Widget build(BuildContext context) {
     final player = context.watch<PlayerProvider>();
@@ -56,82 +78,106 @@ class MiniPlayer extends StatelessWidget {
       top: false,
       child: Padding(
         padding: const EdgeInsets.fromLTRB(12, 0, 12, 8),
-        child: GlassCard(
-          blur: false,
-          padding: EdgeInsets.zero,
-          radius: 20,
-          child: Material(
-            type: MaterialType.transparency,
-            child: InkWell(
-              onTap: () => _openPlayer(context),
-              child: Column(
-                mainAxisSize: MainAxisSize.min,
-                children: [
-                  const _MiniProgress(),
-                  Padding(
-                    padding: const EdgeInsets.symmetric(
-                        horizontal: 12, vertical: 8),
-                    child: Row(
-                      children: [
-                        AnimatedSwitcher(
-                          duration: const Duration(milliseconds: 250),
-                          child: SongArtwork(
-                            key: ValueKey(song.id),
-                            id: song.id,
-                            size: 44,
-                            radius: 10,
-                          ),
-                        ),
-                        const SizedBox(width: 12),
-                        Expanded(
-                          child: Column(
-                            crossAxisAlignment: CrossAxisAlignment.start,
-                            children: [
-                              Text(
-                                song.title,
-                                maxLines: 1,
-                                overflow: TextOverflow.ellipsis,
-                                style: TextStyle(
-                                  fontSize: 14,
-                                  fontWeight: FontWeight.w600,
+        child: GestureDetector(
+          onVerticalDragEnd: (details) {
+            if ((details.primaryVelocity ?? 0.0) < -220) {
+              HapticFeedback.lightImpact();
+              _openPlayer(context);
+            }
+          },
+          onHorizontalDragUpdate: (details) {
+            setState(() {
+              _dragDx = (_dragDx + details.delta.dx).clamp(-100.0, 100.0);
+            });
+          },
+          onHorizontalDragEnd: (details) => _handleHorizontalEnd(details, player),
+          onHorizontalDragCancel: () {
+            if (_dragDx != 0.0) setState(() => _dragDx = 0.0);
+          },
+          child: AnimatedContainer(
+            duration: _dragDx == 0.0
+                ? const Duration(milliseconds: 200)
+                : Duration.zero,
+            curve: Curves.easeOutCubic,
+            transform: Matrix4.translationValues(_dragDx * 0.22, 0, 0),
+            child: GlassCard(
+              blur: false,
+              padding: EdgeInsets.zero,
+              radius: 20,
+              child: Material(
+                type: MaterialType.transparency,
+                child: InkWell(
+                  onTap: () => _openPlayer(context),
+                  child: Column(
+                    mainAxisSize: MainAxisSize.min,
+                    children: [
+                      const _MiniProgress(),
+                      Padding(
+                        padding: const EdgeInsets.symmetric(
+                            horizontal: 12, vertical: 8),
+                        child: Row(
+                          children: [
+                            AnimatedSwitcher(
+                              duration: const Duration(milliseconds: 250),
+                              child: SongArtwork(
+                                key: ValueKey(song.id),
+                                id: song.id,
+                                size: 44,
+                                radius: 10,
+                              ),
+                            ),
+                            const SizedBox(width: 12),
+                            Expanded(
+                              child: Column(
+                                crossAxisAlignment: CrossAxisAlignment.start,
+                                children: [
+                                  Text(
+                                    song.title,
+                                    maxLines: 1,
+                                    overflow: TextOverflow.ellipsis,
+                                    style: TextStyle(
+                                      fontSize: 14,
+                                      fontWeight: FontWeight.w600,
+                                      color: c.textPrimary,
+                                    ),
+                                  ),
+                                  Text(
+                                    song.artistName,
+                                    maxLines: 1,
+                                    overflow: TextOverflow.ellipsis,
+                                    style: TextStyle(
+                                      fontSize: 12,
+                                      color: c.textSecondary,
+                                    ),
+                                  ),
+                                ],
+                              ),
+                            ),
+                            IconButton(
+                              onPressed: player.togglePlay,
+                              icon: AnimatedSwitcher(
+                                duration: const Duration(milliseconds: 200),
+                                transitionBuilder: (child, anim) =>
+                                    ScaleTransition(scale: anim, child: child),
+                                child: Icon(
+                                  player.isPlaying
+                                      ? Icons.pause
+                                      : Icons.play_arrow,
+                                  key: ValueKey(player.isPlaying),
                                   color: c.textPrimary,
                                 ),
                               ),
-                              Text(
-                                song.artistName,
-                                maxLines: 1,
-                                overflow: TextOverflow.ellipsis,
-                                style: TextStyle(
-                                  fontSize: 12,
-                                  color: c.textSecondary,
-                                ),
-                              ),
-                            ],
-                          ),
-                        ),
-                        IconButton(
-                          onPressed: player.togglePlay,
-                          icon: AnimatedSwitcher(
-                            duration: const Duration(milliseconds: 200),
-                            transitionBuilder: (child, anim) =>
-                                ScaleTransition(scale: anim, child: child),
-                            child: Icon(
-                              player.isPlaying
-                                  ? Icons.pause
-                                  : Icons.play_arrow,
-                              key: ValueKey(player.isPlaying),
-                              color: c.textPrimary,
                             ),
-                          ),
+                            IconButton(
+                              icon: Icon(Icons.skip_next, color: c.textPrimary),
+                              onPressed: player.next,
+                            ),
+                          ],
                         ),
-                        IconButton(
-                          icon: Icon(Icons.skip_next, color: c.textPrimary),
-                          onPressed: player.next,
-                        ),
-                      ],
-                    ),
+                      ),
+                    ],
                   ),
-                ],
+                ),
               ),
             ),
           ),

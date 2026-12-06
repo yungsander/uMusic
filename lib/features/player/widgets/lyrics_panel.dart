@@ -1,6 +1,7 @@
 import 'dart:async';
 import 'dart:math' as math;
 import 'package:flutter/scheduler.dart';
+import 'package:flutter/services.dart' show HapticFeedback;
 import 'package:material_ui/material_ui.dart';
 import 'package:on_audio_query/on_audio_query.dart';
 import 'package:provider/provider.dart';
@@ -14,12 +15,16 @@ class LyricsPanel extends StatefulWidget {
   final SongModel song;
   final double side;
   final VoidCallback onClose;
+  final bool isFullScreen;
+  final VoidCallback? onToggleFullScreen;
 
   const LyricsPanel({
     super.key,
     required this.song,
     required this.side,
     required this.onClose,
+    this.isFullScreen = false,
+    this.onToggleFullScreen,
   });
 
   @override
@@ -42,6 +47,7 @@ class _LyricsPanelState extends State<LyricsPanel>
 
   LyricsData? _data;
   bool _loading = true;
+  bool _exporting = false;
   int _activeIndex = -1;
   bool _userScrolling = false;
   Timer? _resumeAutoScroll;
@@ -95,6 +101,55 @@ class _LyricsPanelState extends State<LyricsPanel>
       final prefs = await SharedPreferences.getInstance();
       await prefs.setInt('umusic_lyric_offset_${widget.song.id}', next);
     } catch (_) {}
+  }
+
+  Future<void> _exportLrc() async {
+    final data = _data;
+    if (data == null || data.isEmpty || _exporting) return;
+
+    setState(() => _exporting = true);
+    HapticFeedback.lightImpact();
+
+    try {
+      final file = await LyricsService.exportLrcFile(
+        widget.song,
+        data,
+        offsetMs: _offsetMs,
+      );
+      final refreshed = LyricsService.getMemoryCached(widget.song.id);
+
+      // Como el offset ya quedó grabado en las marcas de tiempo del .lrc,
+      // reiniciamos el desplazamiento a 0s para evitar doble desfase.
+      if (_offsetMs != 0) {
+        final prefs = await SharedPreferences.getInstance();
+        await prefs.remove('umusic_lyric_offset_${widget.song.id}');
+      }
+
+      if (!mounted) return;
+      setState(() {
+        if (refreshed != null) _data = refreshed;
+        _offsetMs = 0;
+        _activeIndex = -1;
+      });
+
+      final fileName = file.path.split('/').last;
+      ScaffoldMessenger.of(context).showSnackBar(
+        SnackBar(
+          content: Text('Letra exportada: $fileName'),
+          behavior: SnackBarBehavior.floating,
+        ),
+      );
+    } catch (e) {
+      if (!mounted) return;
+      ScaffoldMessenger.of(context).showSnackBar(
+        SnackBar(
+          content: Text('No se pudo exportar la letra: $e'),
+          behavior: SnackBarBehavior.floating,
+        ),
+      );
+    } finally {
+      if (mounted) setState(() => _exporting = false);
+    }
   }
 
   void _bindPlayer() {
@@ -161,6 +216,8 @@ class _LyricsPanelState extends State<LyricsPanel>
       } else {
         _load();
       }
+    } else if (old.isFullScreen != widget.isFullScreen) {
+      _scheduleInitialCenter();
     }
   }
 
@@ -272,63 +329,91 @@ class _LyricsPanelState extends State<LyricsPanel>
     final c = context.aero;
     final player = _player ?? context.read<PlayerProvider>();
     final isSynced = _data?.isSynced == true;
+    final hasLyrics = _data != null && !_data!.isEmpty;
 
-    return SizedBox(
-      width: widget.side,
-      height: widget.side,
-      child: GlassCard(
-        padding: const EdgeInsets.fromLTRB(16, 10, 10, 12),
-        radius: 28,
-        child: Column(
-          children: [
-            Row(
-              children: [
-                Icon(Icons.lyrics_rounded, size: 18, color: c.primary),
-                const SizedBox(width: 6),
-                Expanded(
-                  child: Text(
-                    isSynced
-                        ? (_offsetMs == 0
-                            ? 'Sincronizada'
-                            : 'Sync ${_offsetMs > 0 ? '+' : ''}${(_offsetMs / 1000).toStringAsFixed(1)}s')
-                        : 'Letra',
-                    maxLines: 1,
-                    overflow: TextOverflow.ellipsis,
-                    style: TextStyle(
-                      fontSize: 12.5,
-                      fontWeight: FontWeight.w700,
-                      color: c.textSecondary,
-                    ),
+    final card = GlassCard(
+      padding: EdgeInsets.fromLTRB(
+        widget.isFullScreen ? 20 : 14,
+        10,
+        8,
+        12,
+      ),
+      radius: 28,
+      child: Column(
+        children: [
+          Row(
+            children: [
+              Icon(Icons.lyrics_rounded, size: 18, color: c.primary),
+              const SizedBox(width: 6),
+              Expanded(
+                child: Text(
+                  isSynced
+                      ? (_offsetMs == 0
+                          ? 'Sincronizada'
+                          : 'Sync ${_offsetMs > 0 ? '+' : ''}${(_offsetMs / 1000).toStringAsFixed(1)}s')
+                      : 'Letra',
+                  maxLines: 1,
+                  softWrap: false,
+                  overflow: TextOverflow.ellipsis,
+                  style: TextStyle(
+                    fontSize: 12.5,
+                    fontWeight: FontWeight.w700,
+                    color: c.textSecondary,
                   ),
                 ),
-                if (isSynced) ...[
+              ),
+              if (isSynced) ...[
+                IconButton(
+                  tooltip: 'Atrasar letra 0.5s',
+                  visualDensity: VisualDensity.compact,
+                  padding: EdgeInsets.zero,
+                  constraints:
+                      const BoxConstraints(minWidth: 28, minHeight: 30),
+                  icon: Icon(
+                    Icons.remove_rounded,
+                    size: 18,
+                    color: c.textSecondary,
+                  ),
+                  onPressed: () => _changeOffset(-500),
+                ),
+                IconButton(
+                  tooltip: 'Adelantar letra 0.5s',
+                  visualDensity: VisualDensity.compact,
+                  padding: EdgeInsets.zero,
+                  constraints:
+                      const BoxConstraints(minWidth: 28, minHeight: 30),
+                  icon: Icon(
+                    Icons.add_rounded,
+                    size: 18,
+                    color: c.textSecondary,
+                  ),
+                  onPressed: () => _changeOffset(500),
+                ),
+              ],
+              if (widget.isFullScreen) ...[
+                if (hasLyrics)
                   IconButton(
-                    tooltip: 'Atrasar letra 0.5s',
+                    tooltip: 'Exportar archivo .lrc',
                     visualDensity: VisualDensity.compact,
                     padding: EdgeInsets.zero,
                     constraints:
-                        const BoxConstraints(minWidth: 30, minHeight: 30),
-                    icon: Icon(
-                      Icons.remove_rounded,
-                      size: 18,
-                      color: c.textSecondary,
-                    ),
-                    onPressed: () => _changeOffset(-500),
+                        const BoxConstraints(minWidth: 32, minHeight: 32),
+                    icon: _exporting
+                        ? SizedBox(
+                            width: 15,
+                            height: 15,
+                            child: CircularProgressIndicator(
+                              strokeWidth: 2,
+                              color: c.primary,
+                            ),
+                          )
+                        : Icon(
+                            Icons.save_alt_rounded,
+                            size: 18,
+                            color: c.textPrimary,
+                          ),
+                    onPressed: _exporting ? null : _exportLrc,
                   ),
-                  IconButton(
-                    tooltip: 'Adelantar letra 0.5s',
-                    visualDensity: VisualDensity.compact,
-                    padding: EdgeInsets.zero,
-                    constraints:
-                        const BoxConstraints(minWidth: 30, minHeight: 30),
-                    icon: Icon(
-                      Icons.add_rounded,
-                      size: 18,
-                      color: c.textSecondary,
-                    ),
-                    onPressed: () => _changeOffset(500),
-                  ),
-                ],
                 IconButton(
                   tooltip: 'Buscar letra manualmente',
                   visualDensity: VisualDensity.compact,
@@ -342,29 +427,107 @@ class _LyricsPanelState extends State<LyricsPanel>
                   ),
                   onPressed: _openManualSearch,
                 ),
+              ] else
+                PopupMenuButton<String>(
+                  tooltip: 'Más opciones de letra',
+                  padding: EdgeInsets.zero,
+                  constraints:
+                      const BoxConstraints(minWidth: 30, minHeight: 30),
+                  icon: _exporting
+                      ? SizedBox(
+                          width: 15,
+                          height: 15,
+                          child: CircularProgressIndicator(
+                            strokeWidth: 2,
+                            color: c.primary,
+                          ),
+                        )
+                      : Icon(
+                          Icons.more_vert_rounded,
+                          size: 19,
+                          color: c.textPrimary,
+                        ),
+                  onSelected: (value) {
+                    if (value == 'search') {
+                      _openManualSearch();
+                    } else if (value == 'export') {
+                      _exportLrc();
+                    }
+                  },
+                  itemBuilder: (_) => [
+                    const PopupMenuItem<String>(
+                      value: 'search',
+                      child: Row(
+                        children: [
+                          Icon(Icons.search_rounded, size: 19),
+                          SizedBox(width: 10),
+                          Text('Buscar letra'),
+                        ],
+                      ),
+                    ),
+                    if (hasLyrics)
+                      const PopupMenuItem<String>(
+                        value: 'export',
+                        child: Row(
+                          children: [
+                            Icon(Icons.save_alt_rounded, size: 19),
+                            SizedBox(width: 10),
+                            Text('Exportar .lrc'),
+                          ],
+                        ),
+                      ),
+                  ],
+                ),
+              if (widget.onToggleFullScreen != null)
                 IconButton(
-                  tooltip: 'Volver a la portada',
+                  tooltip: widget.isFullScreen
+                      ? 'Salir de pantalla completa'
+                      : 'Karaoke a pantalla completa',
                   visualDensity: VisualDensity.compact,
                   padding: EdgeInsets.zero,
                   constraints:
-                      const BoxConstraints(minWidth: 32, minHeight: 32),
+                      const BoxConstraints(minWidth: 30, minHeight: 30),
                   icon: Icon(
-                    Icons.close_rounded,
-                    size: 19,
+                    widget.isFullScreen
+                        ? Icons.fullscreen_exit_rounded
+                        : Icons.fullscreen_rounded,
+                    size: 20,
                     color: c.textPrimary,
                   ),
-                  onPressed: widget.onClose,
+                  onPressed: widget.onToggleFullScreen,
                 ),
-              ],
-            ),
-            Divider(height: 1, color: c.border),
-            const SizedBox(height: 4),
-            Expanded(
-              child: _buildBody(c, player),
-            ),
-          ],
-        ),
+              IconButton(
+                tooltip: 'Volver a la portada',
+                visualDensity: VisualDensity.compact,
+                padding: EdgeInsets.zero,
+                constraints:
+                    const BoxConstraints(minWidth: 30, minHeight: 30),
+                icon: Icon(
+                  Icons.close_rounded,
+                  size: 19,
+                  color: c.textPrimary,
+                ),
+                onPressed: widget.onClose,
+              ),
+            ],
+          ),
+          Divider(height: 1, color: c.border),
+          const SizedBox(height: 4),
+          Expanded(
+            child: _buildBody(c, player),
+          ),
+        ],
       ),
+    );
+
+    if (widget.isFullScreen) {
+      return card;
+    }
+
+    return SizedBox(
+      width: widget.side,
+      height: widget.side,
+      child: card,
     );
   }
 
@@ -454,8 +617,10 @@ class _LyricsPanelState extends State<LyricsPanel>
           child: SingleChildScrollView(
             controller: _scroll,
             padding: EdgeInsets.symmetric(
-              vertical: widget.side * 0.42,
-              horizontal: 4,
+              vertical: widget.isFullScreen
+                  ? MediaQuery.sizeOf(context).height * 0.24
+                  : widget.side * 0.42,
+              horizontal: widget.isFullScreen ? 8 : 4,
             ),
             child: Column(
               crossAxisAlignment: CrossAxisAlignment.stretch,
@@ -483,8 +648,8 @@ class _LyricsPanelState extends State<LyricsPanel>
                               }
                             : null,
                         child: Padding(
-                          padding: const EdgeInsets.symmetric(
-                            vertical: 9,
+                          padding: EdgeInsets.symmetric(
+                            vertical: widget.isFullScreen ? 12 : 9,
                             horizontal: 4,
                           ),
                           child: _KaraokeLyricLine(
@@ -494,6 +659,7 @@ class _LyricsPanelState extends State<LyricsPanel>
                             isPast: isPast,
                             progress:
                                 isCurrent ? progress : (isPast ? 1.0 : 0.0),
+                            isFullScreen: widget.isFullScreen,
                             aero: c,
                           ),
                         ),
@@ -516,6 +682,7 @@ class _KaraokeLyricLine extends StatelessWidget {
   final bool isCurrent;
   final bool isPast;
   final double progress;
+  final bool isFullScreen;
   final AeroColors aero;
 
   const _KaraokeLyricLine({
@@ -524,6 +691,7 @@ class _KaraokeLyricLine extends StatelessWidget {
     required this.isCurrent,
     required this.isPast,
     required this.progress,
+    required this.isFullScreen,
     required this.aero,
   });
 
@@ -534,9 +702,9 @@ class _KaraokeLyricLine extends StatelessWidget {
         text,
         textAlign: TextAlign.left,
         style: TextStyle(
-          fontSize: 17,
+          fontSize: isFullScreen ? 19 : 17,
           fontWeight: FontWeight.w600,
-          height: 1.35,
+          height: 1.38,
           color: aero.textPrimary.withValues(alpha: 0.92),
         ),
       );
@@ -547,7 +715,9 @@ class _KaraokeLyricLine extends StatelessWidget {
         : aero.textPrimary.withValues(alpha: isPast ? 0.28 : 0.38);
 
     final baseStyle = TextStyle(
-      fontSize: isCurrent ? 21 : 18.5,
+      fontSize: isFullScreen
+          ? (isCurrent ? 25 : 20.5)
+          : (isCurrent ? 21 : 18.5),
       fontWeight: FontWeight.w700,
       height: 1.32,
       letterSpacing: -0.2,

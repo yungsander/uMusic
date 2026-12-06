@@ -1,5 +1,7 @@
+import 'package:flutter/services.dart' show HapticFeedback;
 import 'package:just_audio/just_audio.dart' show LoopMode;
 import 'package:material_ui/material_ui.dart';
+import 'package:on_audio_query/on_audio_query.dart';
 import 'package:provider/provider.dart';
 import '../../../core/theme/app_theme.dart';
 import '../../../core/utils/song_utils.dart';
@@ -21,7 +23,41 @@ class PlayerScreen extends StatefulWidget {
 }
 
 class _PlayerScreenState extends State<PlayerScreen> {
+  final ScrollController _scrollController = ScrollController();
   bool _showLyrics = false;
+  bool _fullScreenLyrics = false;
+  double _coverDragDx = 0.0;
+
+  @override
+  void dispose() {
+    _scrollController.dispose();
+    super.dispose();
+  }
+
+  void _handleCoverDragEnd(DragEndDetails details, PlayerProvider player) {
+    final velocity = details.primaryVelocity ?? 0.0;
+    final dx = _coverDragDx;
+    setState(() => _coverDragDx = 0.0);
+
+    if (velocity < -300 || dx < -65) {
+      HapticFeedback.lightImpact();
+      player.next();
+    } else if (velocity > 300 || dx > 65) {
+      HapticFeedback.lightImpact();
+      player.previous();
+    }
+  }
+
+  void _handleVerticalDismiss(DragEndDetails details) {
+    if (_showLyrics) return;
+    if (_scrollController.hasClients && _scrollController.offset > 0) return;
+
+    final velocity = details.primaryVelocity ?? 0.0;
+    if (velocity > 420) {
+      HapticFeedback.lightImpact();
+      Navigator.of(context).maybePop();
+    }
+  }
 
   @override
   Widget build(BuildContext context) {
@@ -33,6 +69,7 @@ class _PlayerScreenState extends State<PlayerScreen> {
     final isFav = context.watch<PlaylistsProvider>().isFavorite(song.id);
     final screen = MediaQuery.of(context).size;
     final side = (screen.width - 64).clamp(0.0, screen.height * 0.4).toDouble();
+    final isKaraokeFull = _showLyrics && _fullScreenLyrics;
 
     // Vecinas en la cola: sus portadas se preparan de antemano
     final queue = player.queue;
@@ -42,163 +79,343 @@ class _PlayerScreenState extends State<PlayerScreen> {
       if (index > 0) queue[index - 1].id,
     ];
 
-    return AeroScaffold(
-      appBar: AppBar(
-        leading: IconButton(
-          icon: const Icon(Icons.keyboard_arrow_down, size: 30),
-          onPressed: () => Navigator.of(context).pop(),
-        ),
-        title: const Text(
-          'Reproduciendo',
-          style: TextStyle(fontSize: 16, fontWeight: FontWeight.w500),
-        ),
-        centerTitle: true,
-        actions: [
-          IconButton(
-            tooltip: 'Agregar a playlist',
-            icon: const Icon(Icons.playlist_add),
-            onPressed: () => showPlaylistPicker(context, song),
+    return PopScope(
+      canPop: !isKaraokeFull,
+      onPopInvokedWithResult: (didPop, _) {
+        if (!didPop && isKaraokeFull) {
+          setState(() => _fullScreenLyrics = false);
+        }
+      },
+      child: AeroScaffold(
+        appBar: AppBar(
+          leading: IconButton(
+            icon: Icon(
+              isKaraokeFull
+                  ? Icons.fullscreen_exit_rounded
+                  : Icons.keyboard_arrow_down,
+              size: isKaraokeFull ? 26 : 30,
+            ),
+            onPressed: () {
+              if (isKaraokeFull) {
+                setState(() => _fullScreenLyrics = false);
+              } else {
+                Navigator.of(context).pop();
+              }
+            },
           ),
-        ],
+          title: isKaraokeFull
+              ? Column(
+                  mainAxisSize: MainAxisSize.min,
+                  children: [
+                    Text(
+                      song.title,
+                      maxLines: 1,
+                      overflow: TextOverflow.ellipsis,
+                      style: const TextStyle(
+                        fontSize: 15,
+                        fontWeight: FontWeight.w600,
+                      ),
+                    ),
+                    Text(
+                      song.artistName,
+                      maxLines: 1,
+                      overflow: TextOverflow.ellipsis,
+                      style: TextStyle(
+                        fontSize: 12,
+                        color: c.textSecondary,
+                      ),
+                    ),
+                  ],
+                )
+              : GestureDetector(
+                  behavior: HitTestBehavior.opaque,
+                  onVerticalDragEnd: (details) {
+                    if ((details.primaryVelocity ?? 0) > 300) {
+                      HapticFeedback.lightImpact();
+                      Navigator.of(context).maybePop();
+                    }
+                  },
+                  child: const Text(
+                    'Reproduciendo',
+                    style: TextStyle(fontSize: 16, fontWeight: FontWeight.w500),
+                  ),
+                ),
+          centerTitle: true,
+          actions: [
+            IconButton(
+              tooltip: 'Agregar a playlist',
+              icon: const Icon(Icons.playlist_add),
+              onPressed: () => showPlaylistPicker(context, song),
+            ),
+          ],
+        ),
+        body: isKaraokeFull
+            ? _buildKaraokeFullScreen(c, player, song, side)
+            : GestureDetector(
+                behavior: HitTestBehavior.translucent,
+                onVerticalDragEnd: _handleVerticalDismiss,
+                child: SingleChildScrollView(
+                  controller: _scrollController,
+                  physics: const ClampingScrollPhysics(),
+                  padding: const EdgeInsets.fromLTRB(24, 8, 24, 24),
+                  child: Column(
+                    children: [
+                      // Caja fija exacta con transición suave de escala y desvanecimiento
+                      SizedBox.square(
+                        dimension: side,
+                        child: AnimatedSwitcher(
+                          duration: const Duration(milliseconds: 420),
+                          reverseDuration: const Duration(milliseconds: 360),
+                          switchInCurve: Curves.easeOutCubic,
+                          switchOutCurve: Curves.easeInCubic,
+                          transitionBuilder: (child, animation) {
+                            final scale = Tween<double>(
+                              begin: 0.95,
+                              end: 1.0,
+                            ).animate(animation);
+                            return FadeTransition(
+                              opacity: animation,
+                              child: ScaleTransition(
+                                scale: scale,
+                                child: child,
+                              ),
+                            );
+                          },
+                          child: _showLyrics
+                              ? LyricsPanel(
+                                  key: const ValueKey('lyrics'),
+                                  song: song,
+                                  side: side,
+                                  isFullScreen: false,
+                                  onToggleFullScreen: () =>
+                                      setState(() => _fullScreenLyrics = true),
+                                  onClose: () => setState(() {
+                                    _showLyrics = false;
+                                    _fullScreenLyrics = false;
+                                  }),
+                                )
+                              : GestureDetector(
+                                  key: const ValueKey('artwork'),
+                                  onTap: () =>
+                                      setState(() => _showLyrics = true),
+                                  onHorizontalDragUpdate: (details) {
+                                    setState(() {
+                                      _coverDragDx =
+                                          (_coverDragDx + details.delta.dx)
+                                              .clamp(-140.0, 140.0);
+                                    });
+                                  },
+                                  onHorizontalDragEnd: (details) =>
+                                      _handleCoverDragEnd(details, player),
+                                  onHorizontalDragCancel: () {
+                                    if (_coverDragDx != 0.0) {
+                                      setState(() => _coverDragDx = 0.0);
+                                    }
+                                  },
+                                  child: AnimatedContainer(
+                                    duration: _coverDragDx == 0.0
+                                        ? const Duration(milliseconds: 220)
+                                        : Duration.zero,
+                                    curve: Curves.easeOutCubic,
+                                    transform: Matrix4.translationValues(
+                                      _coverDragDx * 0.24,
+                                      0,
+                                      0,
+                                    ),
+                                    child: _artwork(
+                                      c,
+                                      song.id,
+                                      index,
+                                      side,
+                                      neighborIds,
+                                      player.isPlaying,
+                                    ),
+                                  ),
+                                ),
+                        ),
+                      ),
+                      const SizedBox(height: 28),
+                      GlassCard(
+                        padding: const EdgeInsets.fromLTRB(20, 16, 12, 12),
+                        radius: 28,
+                        child: Column(
+                          children: [
+                            Row(
+                              children: [
+                                Expanded(
+                                  child: AnimatedSwitcher(
+                                    duration: const Duration(milliseconds: 280),
+                                    layoutBuilder: (current, previous) => Stack(
+                                      alignment: Alignment.centerLeft,
+                                      children: [...previous, ?current],
+                                    ),
+                                    child: Column(
+                                      key: ValueKey(song.id),
+                                      crossAxisAlignment:
+                                          CrossAxisAlignment.start,
+                                      children: [
+                                        Text(
+                                          song.title,
+                                          maxLines: 1,
+                                          overflow: TextOverflow.ellipsis,
+                                          style: TextStyle(
+                                            fontSize: 22,
+                                            fontWeight: FontWeight.w600,
+                                            color: c.textPrimary,
+                                          ),
+                                        ),
+                                        const SizedBox(height: 4),
+                                        Text(
+                                          song.artistName,
+                                          maxLines: 1,
+                                          overflow: TextOverflow.ellipsis,
+                                          style: TextStyle(
+                                            fontSize: 16,
+                                            color: c.textSecondary,
+                                          ),
+                                        ),
+                                      ],
+                                    ),
+                                  ),
+                                ),
+                                IconButton(
+                                  tooltip: isFav
+                                      ? 'Quitar de favoritos'
+                                      : 'Agregar a favoritos',
+                                  onPressed: () => context
+                                      .read<PlaylistsProvider>()
+                                      .toggleFavorite(song.id),
+                                  icon: AnimatedSwitcher(
+                                    duration: const Duration(milliseconds: 200),
+                                    transitionBuilder: (child, anim) =>
+                                        ScaleTransition(
+                                            scale: anim, child: child),
+                                    child: Icon(
+                                      isFav
+                                          ? Icons.favorite
+                                          : Icons.favorite_border,
+                                      key: ValueKey(isFav),
+                                      color: isFav
+                                          ? kHeartColor
+                                          : c.textSecondary,
+                                    ),
+                                  ),
+                                ),
+                              ],
+                            ),
+                            const SizedBox(height: 12),
+                            const ProgressBar(),
+                            const SizedBox(height: 8),
+                            _controls(c, player),
+                          ],
+                        ),
+                      ),
+                      const SizedBox(height: 16),
+                      // Botones inferiores: letras, temporizador de apagado y cola
+                      Row(
+                        mainAxisAlignment: MainAxisAlignment.end,
+                        children: [
+                          _LyricsButton(
+                            active: _showLyrics,
+                            onTap: () => setState(() {
+                              _showLyrics = !_showLyrics;
+                              if (!_showLyrics) _fullScreenLyrics = false;
+                            }),
+                          ),
+                          const SizedBox(width: 12),
+                          _SleepTimerButton(
+                            player: player,
+                            onTap: () => showSleepTimerSheet(context),
+                          ),
+                          const SizedBox(width: 12),
+                          _QueueButton(
+                            onTap: () => Navigator.of(context).push(
+                              MaterialPageRoute(
+                                  builder: (_) => const QueueScreen()),
+                            ),
+                          ),
+                        ],
+                      ),
+                    ],
+                  ),
+                ),
+              ),
       ),
-      body: SingleChildScrollView(
-        physics: const ClampingScrollPhysics(),
-        padding: const EdgeInsets.fromLTRB(24, 8, 24, 24),
+    );
+  }
+
+  Widget _buildKaraokeFullScreen(
+    AeroColors c,
+    PlayerProvider player,
+    SongModel song,
+    double side,
+  ) {
+    return SafeArea(
+      top: false,
+      child: Padding(
+        padding: const EdgeInsets.fromLTRB(16, 4, 16, 12),
         child: Column(
           children: [
-            // Caja fija exacta con transición suave de escala y desvanecimiento
-            SizedBox.square(
-              dimension: side,
-              child: AnimatedSwitcher(
-                duration: const Duration(milliseconds: 420),
-                reverseDuration: const Duration(milliseconds: 360),
-                switchInCurve: Curves.easeOutCubic,
-                switchOutCurve: Curves.easeInCubic,
-                transitionBuilder: (child, animation) {
-                  final scale = Tween<double>(
-                    begin: 0.95,
-                    end: 1.0,
-                  ).animate(animation);
-                  return FadeTransition(
-                    opacity: animation,
-                    child: ScaleTransition(
-                      scale: scale,
-                      child: child,
-                    ),
-                  );
-                },
-                child: _showLyrics
-                    ? LyricsPanel(
-                        key: const ValueKey('lyrics'),
-                        song: song,
-                        side: side,
-                        onClose: () => setState(() => _showLyrics = false),
-                      )
-                    : GestureDetector(
-                        key: const ValueKey('artwork'),
-                        onTap: () => setState(() => _showLyrics = true),
-                        child: _artwork(
-                          c,
-                          song.id,
-                          index,
-                          side,
-                          neighborIds,
-                          player.isPlaying,
-                        ),
-                      ),
+            Expanded(
+              child: LyricsPanel(
+                key: const ValueKey('lyrics-fullscreen'),
+                song: song,
+                side: side,
+                isFullScreen: true,
+                onToggleFullScreen: () =>
+                    setState(() => _fullScreenLyrics = false),
+                onClose: () => setState(() {
+                  _showLyrics = false;
+                  _fullScreenLyrics = false;
+                }),
               ),
             ),
-            const SizedBox(height: 28),
+            const SizedBox(height: 12),
             GlassCard(
-              padding: const EdgeInsets.fromLTRB(20, 16, 12, 12),
-              radius: 28,
+              padding: const EdgeInsets.fromLTRB(18, 10, 18, 8),
+              radius: 24,
               child: Column(
+                mainAxisSize: MainAxisSize.min,
                 children: [
+                  const ProgressBar(),
+                  const SizedBox(height: 2),
                   Row(
+                    mainAxisAlignment: MainAxisAlignment.center,
                     children: [
-                      Expanded(
-                        child: AnimatedSwitcher(
-                          duration: const Duration(milliseconds: 280),
-                          layoutBuilder: (current, previous) => Stack(
-                            alignment: Alignment.centerLeft,
-                            children: [...previous, ?current],
-                          ),
-                          child: Column(
-                            key: ValueKey(song.id),
-                            crossAxisAlignment: CrossAxisAlignment.start,
-                            children: [
-                              Text(
-                                song.title,
-                                maxLines: 1,
-                                overflow: TextOverflow.ellipsis,
-                                style: TextStyle(
-                                  fontSize: 22,
-                                  fontWeight: FontWeight.w600,
-                                  color: c.textPrimary,
-                                ),
-                              ),
-                              const SizedBox(height: 4),
-                              Text(
-                                song.artistName,
-                                maxLines: 1,
-                                overflow: TextOverflow.ellipsis,
-                                style: TextStyle(
-                                  fontSize: 16,
-                                  color: c.textSecondary,
-                                ),
-                              ),
-                            ],
-                          ),
-                        ),
-                      ),
                       IconButton(
-                        tooltip: isFav
-                            ? 'Quitar de favoritos'
-                            : 'Agregar a favoritos',
-                        onPressed: () => context
-                            .read<PlaylistsProvider>()
-                            .toggleFavorite(song.id),
+                        iconSize: 32,
+                        icon: Icon(Icons.skip_previous, color: c.textPrimary),
+                        onPressed: player.previous,
+                      ),
+                      const SizedBox(width: 16),
+                      IconButton.filled(
+                        iconSize: 30,
+                        style: IconButton.styleFrom(
+                          backgroundColor: Colors.white,
+                          foregroundColor: c.playIcon,
+                          padding: const EdgeInsets.all(12),
+                        ),
+                        onPressed: player.togglePlay,
                         icon: AnimatedSwitcher(
                           duration: const Duration(milliseconds: 200),
                           transitionBuilder: (child, anim) =>
                               ScaleTransition(scale: anim, child: child),
                           child: Icon(
-                            isFav ? Icons.favorite : Icons.favorite_border,
-                            key: ValueKey(isFav),
-                            color: isFav ? kHeartColor : c.textSecondary,
+                            player.isPlaying ? Icons.pause : Icons.play_arrow,
+                            key: ValueKey(player.isPlaying),
                           ),
                         ),
                       ),
+                      const SizedBox(width: 16),
+                      IconButton(
+                        iconSize: 32,
+                        icon: Icon(Icons.skip_next, color: c.textPrimary),
+                        onPressed: player.next,
+                      ),
                     ],
                   ),
-                  const SizedBox(height: 12),
-                  const ProgressBar(),
-                  const SizedBox(height: 8),
-                  _controls(c, player),
                 ],
               ),
-            ),
-            const SizedBox(height: 16),
-            // Botones inferiores: letras, temporizador de apagado y cola
-            Row(
-              mainAxisAlignment: MainAxisAlignment.end,
-              children: [
-                _LyricsButton(
-                  active: _showLyrics,
-                  onTap: () => setState(() => _showLyrics = !_showLyrics),
-                ),
-                const SizedBox(width: 12),
-                _SleepTimerButton(
-                  player: player,
-                  onTap: () => showSleepTimerSheet(context),
-                ),
-                const SizedBox(width: 12),
-                _QueueButton(
-                  onTap: () => Navigator.of(context).push(
-                    MaterialPageRoute(builder: (_) => const QueueScreen()),
-                  ),
-                ),
-              ],
             ),
           ],
         ),

@@ -1,17 +1,24 @@
+import 'dart:async';
 import 'dart:convert';
 import 'dart:math' as math;
 import 'package:flutter/foundation.dart';
 import 'package:just_audio/just_audio.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 
-/// Ajustes de audio: crossfade y ecualizador.
+/// Ajustes de audio: crossfade, ecualizador, velocidad, tono y realce de volumen.
 class AudioSettings extends ChangeNotifier {
   static const _storageKey = 'umusic_audio_v1';
   static const maxCrossfade = 12;
+  static const double minSpeed = 0.5;
+  static const double maxSpeed = 2.0;
+  static const double minPitch = 0.5;
+  static const double maxPitch = 2.0;
+  static const double maxLoudnessGain = 15.0;
 
   final AndroidEqualizer equalizer;
+  final AndroidLoudnessEnhancer loudnessEnhancer;
 
-  AudioSettings(this.equalizer);
+  AudioSettings(this.equalizer, this.loudnessEnhancer);
 
   int crossfadeSeconds = 0;
 
@@ -22,12 +29,25 @@ class AudioSettings extends ChangeNotifier {
   bool eqEnabled = false;
   List<double> _savedGains = [];
 
+  double speed = 1.0;
+  double pitch = 1.0;
+  double loudnessGain = 0.0;
+
   AndroidEqualizerParameters? _params;
   bool _eqInitializing = false;
 
-  /// El ecualizador de just_audio solo funciona en Android.
+  /// Los efectos nativos (EQ y LoudnessEnhancer) de just_audio operan en Android.
   bool get equalizerSupported =>
       defaultTargetPlatform == TargetPlatform.android;
+
+  bool get loudnessSupported =>
+      defaultTargetPlatform == TargetPlatform.android;
+
+  /// Verdadero si alguno de los parámetros de reproducción difiere del valor base.
+  bool get hasCustomPlaybackEffects =>
+      (speed - 1.0).abs() >= 0.01 ||
+      (pitch - 1.0).abs() >= 0.01 ||
+      loudnessGain > 0.05;
 
   /// Solo está disponible cuando ya se cargó alguna canción.
   AndroidEqualizerParameters? get equalizerParams => _params;
@@ -48,6 +68,15 @@ class AudioSettings extends ChangeNotifier {
       _savedGains = ((data['gains'] as List?) ?? [])
           .map((e) => (e as num).toDouble())
           .toList();
+      speed = ((data['speed'] as num?)?.toDouble() ?? 1.0)
+          .clamp(minSpeed, maxSpeed)
+          .toDouble();
+      pitch = ((data['pitch'] as num?)?.toDouble() ?? 1.0)
+          .clamp(minPitch, maxPitch)
+          .toDouble();
+      loudnessGain = ((data['loudnessGain'] as num?)?.toDouble() ?? 0.0)
+          .clamp(0.0, maxLoudnessGain)
+          .toDouble();
     } catch (e) {
       debugPrint('Error al cargar los ajustes de audio: $e');
     }
@@ -65,6 +94,9 @@ class AudioSettings extends ChangeNotifier {
           'overlap': crossfadeOverlap,
           'eqEnabled': eqEnabled,
           'gains': _savedGains,
+          'speed': speed,
+          'pitch': pitch,
+          'loudnessGain': loudnessGain,
         }),
       );
     } catch (e) {
@@ -86,11 +118,61 @@ class AudioSettings extends ChangeNotifier {
     _save();
   }
 
-  // ---------- Ecualizador ----------
+  // ---------- Velocidad, tono y Loudness Enhancer ----------
 
-  /// Se llama cuando el reproductor ya cargó una canción: recién ahí el
-  /// ecualizador existe en el sistema. Aplica lo que se había guardado.
+  void setSpeed(double value, {bool persist = true}) {
+    final normalized = (value.clamp(minSpeed, maxSpeed) * 20).round() / 20.0;
+    if ((normalized - speed).abs() < 0.001 && !persist) return;
+    speed = normalized;
+    notifyListeners();
+    if (persist) _save();
+  }
+
+  void setPitch(double value, {bool persist = true}) {
+    final normalized = (value.clamp(minPitch, maxPitch) * 20).round() / 20.0;
+    if ((normalized - pitch).abs() < 0.001 && !persist) return;
+    pitch = normalized;
+    notifyListeners();
+    if (persist) _save();
+  }
+
+  Future<void> setLoudnessGain(double gainDb, {bool persist = true}) async {
+    final normalized =
+        (gainDb.clamp(0.0, maxLoudnessGain) * 2).round() / 2.0;
+    loudnessGain = normalized;
+    notifyListeners();
+    await _applyLoudness();
+    if (persist) await _save();
+  }
+
+  Future<void> resetPlaybackEffects() async {
+    speed = 1.0;
+    pitch = 1.0;
+    loudnessGain = 0.0;
+    notifyListeners();
+    await _applyLoudness();
+    await _save();
+  }
+
+  Future<void> _applyLoudness() async {
+    if (!loudnessSupported) return;
+    try {
+      final active = loudnessGain > 0.05;
+      await loudnessEnhancer.setTargetGain(loudnessGain);
+      await loudnessEnhancer.setEnabled(active);
+    } catch (e) {
+      debugPrint('Error al ajustar Loudness Enhancer: $e');
+    }
+  }
+
+  // ---------- Ecualizador y efectos nativos ----------
+
+  /// Se llama cuando el reproductor ya cargó una canción: recién ahí los
+  /// efectos de audio existen en el sistema. Aplica lo que se había guardado.
   Future<void> initEqualizer() async {
+    if (loudnessSupported) {
+      unawaited(_applyLoudness());
+    }
     if (!equalizerSupported || _params != null || _eqInitializing) return;
     _eqInitializing = true;
     try {
