@@ -68,6 +68,8 @@ class AudioTrimmer {
     required SongModel song,
     required int startMs,
     required int endMs,
+    int fadeInMs = 0,
+    int fadeOutMs = 0,
     required String title,
     required TrimOutputKind kind,
   }) async {
@@ -78,6 +80,8 @@ class AudioTrimmer {
         'songId': song.id,
         'startMs': startMs,
         'endMs': endMs,
+        'fadeInMs': fadeInMs,
+        'fadeOutMs': fadeOutMs,
         'title': title,
         'artist': song.artistName,
         'kind': kind.wireValue,

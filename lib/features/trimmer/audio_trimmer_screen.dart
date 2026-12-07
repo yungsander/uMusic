@@ -24,6 +24,7 @@ class AudioTrimmerScreen extends StatefulWidget {
 
 class _AudioTrimmerScreenState extends State<AudioTrimmerScreen> {
   static const int _minClipMs = 1500;
+  static const List<int> _fadeOptionsSec = [0, 1, 2, 3];
 
   final AudioPlayer _previewPlayer = AudioPlayer();
   late final TextEditingController _nameController;
@@ -40,6 +41,9 @@ class _AudioTrimmerScreenState extends State<AudioTrimmerScreen> {
   int _startMs = 0;
   int _endMs = 15000;
   int _cursorMs = 0;
+
+  int _fadeInMs = 1000;
+  int _fadeOutMs = 2000;
 
   TrimOutputKind _kind = TrimOutputKind.ringtone;
   bool _setAsDefault = true;
@@ -63,6 +67,33 @@ class _AudioTrimmerScreenState extends State<AudioTrimmerScreen> {
       _endMs = _totalMs;
     }
     _cursorMs = _startMs;
+  }
+
+  double _previewVolumeFor(int posMs) {
+    final clipMs = math.max(1, _endMs - _startMs);
+    var inMs = _fadeInMs;
+    var outMs = _fadeOutMs;
+    if (inMs + outMs > clipMs) {
+      final ratio = clipMs / (inMs + outMs);
+      inMs = (inMs * ratio).round();
+      outMs = (outMs * ratio).round();
+    }
+
+    var gain = 1.0;
+    final elapsed = posMs - _startMs;
+    if (inMs > 0 && elapsed < inMs) {
+      final t = (elapsed / inMs).clamp(0.0, 1.0);
+      final s = math.sin(t * math.pi * 0.5);
+      gain *= s * s;
+    }
+
+    final remaining = _endMs - posMs;
+    if (outMs > 0 && remaining < outMs) {
+      final t = (remaining / outMs).clamp(0.0, 1.0);
+      final s = math.sin(t * math.pi * 0.5);
+      gain *= s * s;
+    }
+    return gain.clamp(0.0, 1.0);
   }
 
   Future<void> _initAudioAndWaveform() async {
@@ -97,10 +128,13 @@ class _AudioTrimmerScreenState extends State<AudioTrimmerScreen> {
       if (!mounted || !_isPreviewPlaying) return;
       final ms = pos.inMilliseconds;
       if (ms >= _endMs) {
+        unawaited(_previewPlayer.setVolume(_previewVolumeFor(_startMs)));
         unawaited(_previewPlayer.seek(Duration(milliseconds: _startMs)));
         setState(() => _cursorMs = _startMs);
       } else {
-        setState(() => _cursorMs = ms.clamp(_startMs, _endMs).toInt());
+        final clamped = ms.clamp(_startMs, _endMs).toInt();
+        unawaited(_previewPlayer.setVolume(_previewVolumeFor(clamped)));
+        setState(() => _cursorMs = clamped);
       }
     });
 
@@ -125,10 +159,10 @@ class _AudioTrimmerScreenState extends State<AudioTrimmerScreen> {
     if (!_readyToPreview || _totalMs <= 0) return;
     if (_isPreviewPlaying) {
       await _previewPlayer.pause();
+      await _previewPlayer.setVolume(1.0);
       return;
     }
 
-    // Pausa la reproducción principal si está sonando
     final mainPlayer = context.read<PlayerProvider>();
     if (mainPlayer.isPlaying) {
       await mainPlayer.pause();
@@ -136,6 +170,7 @@ class _AudioTrimmerScreenState extends State<AudioTrimmerScreen> {
 
     final startFrom =
         (_cursorMs >= _startMs && _cursorMs < _endMs - 300) ? _cursorMs : _startMs;
+    await _previewPlayer.setVolume(_previewVolumeFor(startFrom));
     await _previewPlayer.seek(Duration(milliseconds: startFrom));
     await _previewPlayer.play();
   }
@@ -160,6 +195,7 @@ class _AudioTrimmerScreenState extends State<AudioTrimmerScreen> {
     });
 
     if (seekPreview && _isPreviewPlaying) {
+      unawaited(_previewPlayer.setVolume(_previewVolumeFor(_startMs)));
       unawaited(_previewPlayer.seek(Duration(milliseconds: _startMs)));
     }
   }
@@ -181,6 +217,7 @@ class _AudioTrimmerScreenState extends State<AudioTrimmerScreen> {
     final target = ms.clamp(_startMs, _endMs).toInt();
     setState(() => _cursorMs = target);
     if (_readyToPreview) {
+      unawaited(_previewPlayer.setVolume(_previewVolumeFor(target)));
       unawaited(_previewPlayer.seek(Duration(milliseconds: target)));
     }
   }
@@ -211,6 +248,7 @@ class _AudioTrimmerScreenState extends State<AudioTrimmerScreen> {
     if (_saving || _totalMs <= 0) return;
     if (_isPreviewPlaying) {
       await _previewPlayer.pause();
+      await _previewPlayer.setVolume(1.0);
     }
 
     if (_kind.canSetAsDefault && _setAsDefault) {
@@ -251,6 +289,8 @@ class _AudioTrimmerScreenState extends State<AudioTrimmerScreen> {
         song: widget.song,
         startMs: _startMs,
         endMs: _endMs,
+        fadeInMs: _fadeInMs,
+        fadeOutMs: _fadeOutMs,
         title: _nameController.text,
         kind: _kind,
       );
@@ -385,6 +425,8 @@ class _AudioTrimmerScreenState extends State<AudioTrimmerScreen> {
                           startMs: _startMs,
                           endMs: _endMs,
                           cursorMs: _cursorMs,
+                          fadeInMs: _fadeInMs,
+                          fadeOutMs: _fadeOutMs,
                           onRangeChanged: (s, e) => _updateRange(s, e),
                           onScrub: _scrubTo,
                         ),
@@ -450,6 +492,53 @@ class _AudioTrimmerScreenState extends State<AudioTrimmerScreen> {
                       () => _updateRange(0, _totalMs, seekPreview: true),
                     ),
                   ],
+                ),
+              ],
+            ),
+          ),
+          const SizedBox(height: 14),
+
+          // Fundido de entrada y salida
+          GlassCard(
+            blur: false,
+            radius: 22,
+            padding: const EdgeInsets.fromLTRB(16, 14, 16, 14),
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                Row(
+                  children: [
+                    Icon(Icons.auto_graph_rounded, size: 18, color: c.primary),
+                    const SizedBox(width: 8),
+                    Text(
+                      'Fundido suave',
+                      style: TextStyle(
+                        fontSize: 13.5,
+                        fontWeight: FontWeight.w700,
+                        color: c.textPrimary,
+                      ),
+                    ),
+                  ],
+                ),
+                const SizedBox(height: 12),
+                _fadeSelectorRow(
+                  c,
+                  label: 'Entrada (Fade-in)',
+                  selectedMs: _fadeInMs,
+                  onSelected: (ms) {
+                    HapticFeedback.selectionClick();
+                    setState(() => _fadeInMs = ms);
+                  },
+                ),
+                const SizedBox(height: 10),
+                _fadeSelectorRow(
+                  c,
+                  label: 'Salida (Fade-out)',
+                  selectedMs: _fadeOutMs,
+                  onSelected: (ms) {
+                    HapticFeedback.selectionClick();
+                    setState(() => _fadeOutMs = ms);
+                  },
                 ),
               ],
             ),
@@ -574,6 +663,71 @@ class _AudioTrimmerScreenState extends State<AudioTrimmerScreen> {
     );
   }
 
+  Widget _fadeSelectorRow(
+    AeroColors c, {
+    required String label,
+    required int selectedMs,
+    required ValueChanged<int> onSelected,
+  }) {
+    return Row(
+      children: [
+        Expanded(
+          child: Text(
+            label,
+            style: TextStyle(
+              fontSize: 13,
+              fontWeight: FontWeight.w500,
+              color: c.textSecondary,
+            ),
+          ),
+        ),
+        Wrap(
+          spacing: 6,
+          children: [
+            for (final sec in _fadeOptionsSec)
+              _fadeOptionChip(
+                c,
+                text: '${sec}s',
+                selected: selectedMs == sec * 1000,
+                onTap: () => onSelected(sec * 1000),
+              ),
+          ],
+        ),
+      ],
+    );
+  }
+
+  Widget _fadeOptionChip(
+    AeroColors c, {
+    required String text,
+    required bool selected,
+    required VoidCallback onTap,
+  }) {
+    return InkWell(
+      borderRadius: BorderRadius.circular(11),
+      onTap: onTap,
+      child: AnimatedContainer(
+        duration: const Duration(milliseconds: 160),
+        padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 5),
+        decoration: BoxDecoration(
+          color: selected ? c.primary : c.chipFill,
+          borderRadius: BorderRadius.circular(11),
+          border: Border.all(
+            color: selected ? c.primary : c.border,
+          ),
+        ),
+        child: Text(
+          text,
+          style: TextStyle(
+            fontSize: 12,
+            fontWeight: FontWeight.w700,
+            color: selected ? c.onPrimary : c.textPrimary,
+          ),
+        ),
+      ),
+    );
+  }
+
   Widget _timeChip(AeroColors c, String label, String value) {
     return Column(
       crossAxisAlignment: CrossAxisAlignment.start,
@@ -656,6 +810,8 @@ class _InteractiveWaveform extends StatefulWidget {
   final int startMs;
   final int endMs;
   final int cursorMs;
+  final int fadeInMs;
+  final int fadeOutMs;
   final void Function(int startMs, int endMs) onRangeChanged;
   final void Function(int ms) onScrub;
 
@@ -665,6 +821,8 @@ class _InteractiveWaveform extends StatefulWidget {
     required this.startMs,
     required this.endMs,
     required this.cursorMs,
+    required this.fadeInMs,
+    required this.fadeOutMs,
     required this.onRangeChanged,
     required this.onScrub,
   });
@@ -743,6 +901,8 @@ class _InteractiveWaveformState extends State<_InteractiveWaveform> {
               startRatio: widget.startMs / widget.totalMs,
               endRatio: widget.endMs / widget.totalMs,
               cursorRatio: widget.cursorMs / widget.totalMs,
+              fadeInRatio: widget.fadeInMs / widget.totalMs,
+              fadeOutRatio: widget.fadeOutMs / widget.totalMs,
               colors: c,
             ),
           ),
@@ -757,6 +917,8 @@ class _WaveformPainter extends CustomPainter {
   final double startRatio;
   final double endRatio;
   final double cursorRatio;
+  final double fadeInRatio;
+  final double fadeOutRatio;
   final AeroColors colors;
 
   const _WaveformPainter({
@@ -764,8 +926,37 @@ class _WaveformPainter extends CustomPainter {
     required this.startRatio,
     required this.endRatio,
     required this.cursorRatio,
+    required this.fadeInRatio,
+    required this.fadeOutRatio,
     required this.colors,
   });
+
+  double _visualGainAt(double ratio) {
+    final span = math.max(0.0001, endRatio - startRatio);
+    var inSpan = fadeInRatio;
+    var outSpan = fadeOutRatio;
+    if (inSpan + outSpan > span) {
+      final scale = span / (inSpan + outSpan);
+      inSpan *= scale;
+      outSpan *= scale;
+    }
+
+    var gain = 1.0;
+    final elapsed = ratio - startRatio;
+    if (inSpan > 0 && elapsed < inSpan) {
+      final t = (elapsed / inSpan).clamp(0.0, 1.0);
+      final s = math.sin(t * math.pi * 0.5);
+      gain *= s * s;
+    }
+
+    final remaining = endRatio - ratio;
+    if (outSpan > 0 && remaining < outSpan) {
+      final t = (remaining / outSpan).clamp(0.0, 1.0);
+      final s = math.sin(t * math.pi * 0.5);
+      gain *= s * s;
+    }
+    return gain;
+  }
 
   @override
   void paint(Canvas canvas, Size size) {
@@ -780,7 +971,7 @@ class _WaveformPainter extends CustomPainter {
       Paint()..color = colors.primary.withValues(alpha: 0.14),
     );
 
-    // Barras de forma de onda
+    // Barras de forma de onda (con rampa visual en zonas de fundido)
     final count = peaks.length;
     if (count > 0) {
       final step = size.width / count;
@@ -793,13 +984,15 @@ class _WaveformPainter extends CustomPainter {
         ..color = colors.textSecondary.withValues(alpha: 0.28);
 
       for (var i = 0; i < count; i++) {
-        final cx = (i + 0.5) * step;
-        final h = math.max(4.0, peaks[i] * maxBarHeight);
+        final ratio = (i + 0.5) / count;
+        final cx = ratio * size.width;
+        final inside = cx >= startX && cx <= endX;
+        final envelope = inside ? (0.28 + 0.72 * _visualGainAt(ratio)) : 1.0;
+        final h = math.max(4.0, peaks[i] * envelope * maxBarHeight);
         final rect = RRect.fromRectAndRadius(
           Rect.fromCenter(center: Offset(cx, centerY), width: barWidth, height: h),
           Radius.circular(barWidth / 2),
         );
-        final inside = cx >= startX && cx <= endX;
         canvas.drawRRect(rect, inside ? activePaint : inactivePaint);
       }
     }
@@ -845,5 +1038,7 @@ class _WaveformPainter extends CustomPainter {
       old.startRatio != startRatio ||
       old.endRatio != endRatio ||
       old.cursorRatio != cursorRatio ||
+      old.fadeInRatio != fadeInRatio ||
+      old.fadeOutRatio != fadeOutRatio ||
       old.colors != colors;
 }

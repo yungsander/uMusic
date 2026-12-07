@@ -25,9 +25,11 @@ import java.io.FileOutputStream
 import java.nio.ByteBuffer
 import java.nio.ByteOrder
 import java.util.concurrent.Executors
+import kotlin.math.PI
 import kotlin.math.abs
 import kotlin.math.max
 import kotlin.math.min
+import kotlin.math.sin
 import kotlin.math.sqrt
 
 class MainActivity : AudioServiceActivity() {
@@ -84,6 +86,8 @@ class MainActivity : AudioServiceActivity() {
                         val songId = call.argument<Number>("songId")?.toLong()
                         val startMs = call.argument<Number>("startMs")?.toLong() ?: 0L
                         val endMs = call.argument<Number>("endMs")?.toLong() ?: 0L
+                        val fadeInMs = call.argument<Number>("fadeInMs")?.toLong() ?: 0L
+                        val fadeOutMs = call.argument<Number>("fadeOutMs")?.toLong() ?: 0L
                         val title = call.argument<String>("title") ?: "Recorte uMusic"
                         val artist = call.argument<String>("artist") ?: "uMusic"
                         val kind = call.argument<String>("kind") ?: "ringtone"
@@ -95,6 +99,8 @@ class MainActivity : AudioServiceActivity() {
                                     songId = songId,
                                     startMs = startMs,
                                     endMs = endMs,
+                                    fadeInMs = fadeInMs,
+                                    fadeOutMs = fadeOutMs,
                                     title = title,
                                     artist = artist,
                                     kind = kind
@@ -284,7 +290,6 @@ class MainActivity : AudioServiceActivity() {
 
             return rawPeaks.map { value ->
                 val normalized = (value / maxPeak).coerceIn(0.0, 1.0)
-                // Curva suave para dar relieve visual a pasajes medios y suaves
                 (0.14 + 0.86 * sqrt(normalized)).coerceIn(0.14, 1.0)
             }
         } finally {
@@ -305,12 +310,15 @@ class MainActivity : AudioServiceActivity() {
         songId: Long?,
         startMs: Long,
         endMs: Long,
+        fadeInMs: Long,
+        fadeOutMs: Long,
         title: String,
         artist: String,
         kind: String
     ): Map<String, String> {
         val safeStartUs = max(0L, startMs) * 1000L
         val safeEndUs = max(safeStartUs + 500_000L, endMs * 1000L)
+        val hasFade = fadeInMs > 0L || fadeOutMs > 0L
 
         val tempOut = File(cacheDir, "trim_${System.currentTimeMillis()}.m4a")
         var outputMime = "audio/mp4"
@@ -324,10 +332,12 @@ class MainActivity : AudioServiceActivity() {
         }
         val sourceMime = format.getString(MediaFormat.KEY_MIME) ?: ""
 
-        val useDirectCopy = sourceMime == MediaFormat.MIMETYPE_AUDIO_AAC ||
-            (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q &&
-                (sourceMime == MediaFormat.MIMETYPE_AUDIO_OPUS ||
-                    sourceMime == MediaFormat.MIMETYPE_AUDIO_VORBIS))
+        val useDirectCopy = !hasFade && (
+            sourceMime == MediaFormat.MIMETYPE_AUDIO_AAC ||
+                (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q &&
+                    (sourceMime == MediaFormat.MIMETYPE_AUDIO_OPUS ||
+                        sourceMime == MediaFormat.MIMETYPE_AUDIO_VORBIS))
+            )
 
         val workingFile = if (useDirectCopy) {
             val isOgg = sourceMime != MediaFormat.MIMETYPE_AUDIO_AAC
@@ -353,6 +363,8 @@ class MainActivity : AudioServiceActivity() {
                 songId = songId,
                 startUs = safeStartUs,
                 endUs = safeEndUs,
+                fadeInUs = max(0L, fadeInMs) * 1000L,
+                fadeOutUs = max(0L, fadeOutMs) * 1000L,
                 outFile = tempOut
             )
             tempOut
@@ -441,6 +453,8 @@ class MainActivity : AudioServiceActivity() {
         songId: Long?,
         startUs: Long,
         endUs: Long,
+        fadeInUs: Long,
+        fadeOutUs: Long,
         outFile: File
     ) {
         val extractor = openExtractor(path, songId)
@@ -589,21 +603,73 @@ class MainActivity : AudioServiceActivity() {
                             outBuf.position(decInfo.offset)
                             outBuf.limit(decInfo.offset + decInfo.size)
 
+                            val pcmBytes = ByteArray(outBuf.remaining())
+                            outBuf.get(pcmBytes)
+
+                            val relStartUs = max(0L, pts - basePts)
+                            val clipTotalUs = max(1L, endUs - basePts)
+                            var effFadeInUs = fadeInUs
+                            var effFadeOutUs = fadeOutUs
+                            val sumFades = effFadeInUs + effFadeOutUs
+                            if (sumFades > clipTotalUs && sumFades > 0L) {
+                                val ratio = clipTotalUs.toDouble() / sumFades.toDouble()
+                                effFadeInUs = (effFadeInUs * ratio).toLong()
+                                effFadeOutUs = (effFadeOutUs * ratio).toLong()
+                            }
+
+                            if (effFadeInUs > 0L || effFadeOutUs > 0L) {
+                                val shortBuf = ByteBuffer.wrap(pcmBytes)
+                                    .order(ByteOrder.LITTLE_ENDIAN)
+                                    .asShortBuffer()
+                                val ch = max(1, channels)
+                                val totalFrames = shortBuf.limit() / ch
+                                val safeRate = max(1, sampleRate)
+
+                                for (frame in 0 until totalFrames) {
+                                    val frameOffsetUs = (frame.toLong() * 1_000_000L) / safeRate
+                                    val posUs = relStartUs + frameOffsetUs
+                                    var gain = 1.0
+
+                                    if (effFadeInUs > 0L && posUs < effFadeInUs) {
+                                        val t = (posUs.toDouble() / effFadeInUs.toDouble())
+                                            .coerceIn(0.0, 1.0)
+                                        val s = sin(t * PI * 0.5)
+                                        gain *= s * s
+                                    }
+
+                                    val remUs = clipTotalUs - posUs
+                                    if (effFadeOutUs > 0L && remUs < effFadeOutUs) {
+                                        val t = (remUs.toDouble() / effFadeOutUs.toDouble())
+                                            .coerceIn(0.0, 1.0)
+                                        val s = sin(t * PI * 0.5)
+                                        gain *= s * s
+                                    }
+
+                                    if (gain < 0.9999) {
+                                        val baseIdx = frame * ch
+                                        for (cIdx in 0 until ch) {
+                                            val orig = shortBuf.get(baseIdx + cIdx).toInt()
+                                            val scaled = (orig * gain)
+                                                .toInt()
+                                                .coerceIn(-32768, 32767)
+                                            shortBuf.put(baseIdx + cIdx, scaled.toShort())
+                                        }
+                                    }
+                                }
+                            }
+
                             val bytesPerFrame = max(2, channels * 2)
                             var offsetBytes = 0
-                            while (outBuf.hasRemaining()) {
+                            while (offsetBytes < pcmBytes.size) {
                                 val encInIdx = enc.dequeueInputBuffer(10_000)
                                 if (encInIdx >= 0) {
                                     val encInBuf = enc.getInputBuffer(encInIdx)!!
                                     encInBuf.clear()
-                                    val chunk = min(outBuf.remaining(), encInBuf.remaining())
-                                    val oldLimit = outBuf.limit()
-                                    outBuf.limit(outBuf.position() + chunk)
-                                    encInBuf.put(outBuf)
-                                    outBuf.limit(oldLimit)
+                                    val chunk = min(pcmBytes.size - offsetBytes, encInBuf.remaining())
+                                    encInBuf.put(pcmBytes, offsetBytes, chunk)
 
-                                    val chunkPts = max(0L, pts - basePts) +
-                                        ((offsetBytes / bytesPerFrame) * 1_000_000L) / sampleRate
+                                    val chunkPts = relStartUs +
+                                        ((offsetBytes / bytesPerFrame) * 1_000_000L) / max(1, sampleRate)
                                     enc.queueInputBuffer(encInIdx, 0, chunk, chunkPts, 0)
                                     offsetBytes += chunk
                                     drainEncoder(false)
