@@ -6,6 +6,7 @@ import '../../../core/theme/app_theme.dart';
 import '../../../widgets/aero.dart';
 import '../../library/providers/library_provider.dart';
 import '../../player/providers/player_provider.dart';
+import '../../trimmer/audio_trimmer_screen.dart';
 import '../providers/playlists_provider.dart';
 import 'name_dialog.dart';
 import '../../../core/services/tag_editor.dart';
@@ -19,6 +20,7 @@ Future<void> showSongOptions(BuildContext context, SongModel song) {
     context: context,
     backgroundColor: Colors.transparent,
     elevation: 0,
+    isScrollControlled: true,
     builder: (_) => GlassSheetFrame(
       child: _SongOptions(song: song, parentContext: context),
     ),
@@ -55,7 +57,6 @@ void _toast(BuildContext context, String text) =>
 
 /// Pide confirmación, borra el archivo del teléfono y limpia la app.
 Future<void> _confirmAndDelete(BuildContext context, SongModel song) async {
-  // Se toman antes de esperar: la fila puede desaparecer al borrar la canción
   final messenger = ScaffoldMessenger.of(context);
   final library = context.read<LibraryProvider>();
   final player = context.read<PlayerProvider>();
@@ -87,7 +88,6 @@ Future<void> _confirmAndDelete(BuildContext context, SongModel song) async {
   );
   if (confirmed != true) return;
 
-  // Android muestra su propio aviso para autorizar el borrado
   final deleted = await MediaDeleter.deleteAudio(song.id);
   if (!deleted) {
     _toastWith(messenger, 'No se eliminó la canción');
@@ -112,90 +112,109 @@ class _SongOptions extends StatelessWidget {
     final isFav = context.watch<PlaylistsProvider>().isFavorite(song.id);
     final danger =
         c.isDark ? const Color(0xFFFF7A7A) : const Color(0xFFD64545);
+    final maxHeight = MediaQuery.of(context).size.height * 0.85;
 
-    return Column(
-      mainAxisSize: MainAxisSize.min,
-      children: [
-        ListTile(
-          leading: const Icon(Icons.edit_outlined),
-          title: const Text('Editar etiquetas'),
-          onTap: () {
-            Navigator.of(context).pop();
-            if (!parentContext.mounted) return;
-            if (!TagEditor.canEdit(song)) {
-              _toast(
-                parentContext,
-                'No se pueden editar las etiquetas de archivos ${TagEditor.formatLabel(song)}',
-              );
-              return;
-            }
-            Navigator.of(parentContext).push(
-              MaterialPageRoute(
-                builder: (_) => TagEditorScreen(song: song),
+    return ConstrainedBox(
+      constraints: BoxConstraints(maxHeight: maxHeight),
+      child: SingleChildScrollView(
+        child: Column(
+          mainAxisSize: MainAxisSize.min,
+          children: [
+            ListTile(
+              leading: const Icon(Icons.edit_outlined),
+              title: const Text('Editar etiquetas'),
+              onTap: () {
+                Navigator.of(context).pop();
+                if (!parentContext.mounted) return;
+                if (!TagEditor.canEdit(song)) {
+                  _toast(
+                    parentContext,
+                    'No se pueden editar las etiquetas de archivos ${TagEditor.formatLabel(song)}',
+                  );
+                  return;
+                }
+                Navigator.of(parentContext).push(
+                  MaterialPageRoute(
+                    builder: (_) => TagEditorScreen(song: song),
+                  ),
+                );
+              },
+            ),
+            ListTile(
+              leading: const Icon(Icons.content_cut_rounded),
+              title: const Text('Recortar / Crear tono'),
+              onTap: () {
+                Navigator.of(context).pop();
+                if (!parentContext.mounted) return;
+                Navigator.of(parentContext).push(
+                  MaterialPageRoute(
+                    builder: (_) => AudioTrimmerScreen(song: song),
+                  ),
+                );
+              },
+            ),
+            const Divider(height: 1),
+            ListTile(
+              leading: const Icon(Icons.playlist_play),
+              title: const Text('Reproducir a continuación'),
+              onTap: () {
+                final player = context.read<PlayerProvider>();
+                Navigator.of(context).pop();
+                player.playNext(song);
+                if (parentContext.mounted) {
+                  _toast(parentContext, 'Se reproducirá a continuación');
+                }
+              },
+            ),
+            ListTile(
+              leading: const Icon(Icons.queue),
+              title: const Text('Agregar a la cola'),
+              onTap: () async {
+                final player = context.read<PlayerProvider>();
+                Navigator.of(context).pop();
+                final added = await player.addToQueue(song);
+                if (parentContext.mounted) {
+                  _toast(
+                    parentContext,
+                    added ? 'Agregada a la cola' : 'Ya está en la cola',
+                  );
+                }
+              },
+            ),
+            ListTile(
+              leading: Icon(
+                isFav ? Icons.favorite : Icons.favorite_border,
+                color: kHeartColor,
               ),
-            );
-          },
+              title: Text(isFav ? 'Quitar de favoritos' : 'Agregar a favoritos'),
+              onTap: () {
+                context.read<PlaylistsProvider>().toggleFavorite(song.id);
+                Navigator.of(context).pop();
+              },
+            ),
+            ListTile(
+              leading: const Icon(Icons.playlist_add),
+              title: const Text('Agregar a una playlist'),
+              onTap: () {
+                Navigator.of(context).pop();
+                if (parentContext.mounted) showPlaylistPicker(parentContext, song);
+              },
+            ),
+            const Divider(height: 1),
+            ListTile(
+              leading: Icon(Icons.delete_outline, color: danger),
+              title: Text(
+                'Eliminar del dispositivo',
+                style: TextStyle(color: danger),
+              ),
+              onTap: () {
+                Navigator.of(context).pop();
+                if (parentContext.mounted) _confirmAndDelete(parentContext, song);
+              },
+            ),
+          ],
         ),
-        const Divider(height: 1),
-        ListTile(
-          leading: const Icon(Icons.playlist_play),
-          title: const Text('Reproducir a continuación'),
-          onTap: () {
-            final player = context.read<PlayerProvider>();
-            Navigator.of(context).pop();
-            player.playNext(song);
-            if (parentContext.mounted) {
-              _toast(parentContext, 'Se reproducirá a continuación');
-            }
-          },
-        ),
-        ListTile(
-          leading: const Icon(Icons.queue),
-          title: const Text('Agregar a la cola'),
-          onTap: () async {
-            final player = context.read<PlayerProvider>();
-            Navigator.of(context).pop();
-            final added = await player.addToQueue(song);
-            if (parentContext.mounted) {
-              _toast(
-                parentContext,
-                added ? 'Agregada a la cola' : 'Ya está en la cola',
-              );
-            }
-          },
-        ),
-        ListTile(
-          leading: Icon(
-            isFav ? Icons.favorite : Icons.favorite_border,
-            color: kHeartColor,
-          ),
-          title: Text(isFav ? 'Quitar de favoritos' : 'Agregar a favoritos'),
-          onTap: () {
-            context.read<PlaylistsProvider>().toggleFavorite(song.id);
-            Navigator.of(context).pop();
-          },
-        ),
-        ListTile(
-          leading: const Icon(Icons.playlist_add),
-          title: const Text('Agregar a una playlist'),
-          onTap: () {
-            Navigator.of(context).pop();
-            if (parentContext.mounted) showPlaylistPicker(parentContext, song);
-          },
-        ),
-        const Divider(height: 1),
-        ListTile(
-          leading: Icon(Icons.delete_outline, color: danger),
-          title: Text(
-            'Eliminar del dispositivo',
-            style: TextStyle(color: danger),
-          ),
-          onTap: () {
-            Navigator.of(context).pop();
-            if (parentContext.mounted) _confirmAndDelete(parentContext, song);
-          },
-        ),
-      ],
+      ),
     );
   }
 }
