@@ -7,7 +7,7 @@ import '../../widgets/aero.dart';
 class AboutScreen extends StatelessWidget {
   const AboutScreen({super.key});
 
-  static const String appVersion = '1.3.0';
+  static const String appVersion = '1.3.1';
   static const String devName = 'andrés donoso';
   static const String devRole = 'Lead Developer & Designer';
   static const String devHandle = '@yungdresan';
@@ -19,9 +19,18 @@ class AboutScreen extends StatelessWidget {
 
   static const List<_ReleaseEntry> _changelog = [
     _ReleaseEntry(
+      version: '1.3.1',
+      title: 'Pantalla Acerca y pulido de interfaz',
+      isLatest: true,
+      changes: [
+        'Pantalla Acerca integrada: Perfil del desarrollador, enlaces directos a GitHub, Instagram y Ko-fi, licencias de código abierto e historial completo de versiones.',
+        'Desplazamiento fluido: Física elástica con rebote suave (AeroScrollBehavior) que evita cortes de desenfoque en las tarjetas translúcidas.',
+        'Reproducción automática: Corrección al cambiar de pista estando en pausa desde la app, notificación o controles Bluetooth.',
+      ],
+    ),
+    _ReleaseEntry(
       version: '1.3.0',
       title: 'Tonos, listas inteligentes y color global',
-      isLatest: true,
       changes: [
         'Recortador de audio y creador de tonos: Editor nativo con forma de onda interactiva, ajuste fino (-0.5s / +0.5s), accesos rápidos (15s, 30s), preescucha en bucle y exportación como tono, notificación, alarma o clip.',
         'Fundido suave en recortes: Controles independientes de entrada y salida (0s, 1s, 2s, 3s) con vista previa en la onda y procesamiento PCM nativo.',
