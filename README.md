@@ -6,7 +6,7 @@
 
 <h3>Un reproductor de música local con estética Frutiger Aero para Android.</h3>
 
-**[⬇️ Descargar última versión (APK)](https://github.com/yungsander/uMusic/releases/latest)** • **Hecho con Flutter** • **Para Android**
+**[⬇️ Descargar última versión (APK)](https://github.com/yungsander/uMusic/releases/latest)** • **[☕ Apoyar en Ko-fi](https://ko-fi.com/yungsander)** • **Hecho con Flutter** • **Para Android**
 
 </div>
 
@@ -24,6 +24,7 @@
 - **100% Offline:** Escanea y reproduce toda tu biblioteca de música local sin necesidad de conexión a internet (y descarga letras cuando tengas conexión para usarlas luego sin red).
 - **Experiencia Fluida:** Transiciones animadas entre portadas y letras, además de cola de reproducción accesible directamente debajo del reproductor.
 - **Gestión Rápida:** Crea listas de reproducción, edita etiquetas de tus pistas, controla la música desde la pantalla de bloqueo o mantén presionada cualquier canción para eliminarla del dispositivo.
+- **Pantalla Acerca e Historial:** Acceso directo al perfil del desarrollador, enlaces externos a GitHub, Instagram y Ko-fi, licencias de código abierto y registro de cambios completo desde la `v1.0.0`.
 - **Ligero y Compatible:** App optimizada (~20 MB) con soporte para celulares modernos, antiguos y emuladores.
 
 ---
@@ -51,9 +52,9 @@
 ## Instalación en Android
 
 1. Ve a la sección de [**Releases**](https://github.com/yungsander/uMusic/releases) y descarga el archivo `.apk` según tu dispositivo:
-  - **`arm64-v8a`:** Para la mayoría de celulares Android modernos *(recomendado)*.
-  - **`armeabi-v7a`:** Para celulares Android más antiguos (32 bits).
-  - **`x86_64`:** Para emuladores de Android en PC.
+   - **`arm64-v8a`:** Para la mayoría de celulares Android modernos *(recomendado)*.
+   - **`armeabi-v7a`:** Para celulares Android más antiguos (32 bits).
+   - **`x86_64`:** Para emuladores de Android en PC.
 2. Abre el archivo descargado desde tu gestor de archivos en Android.
 3. Si es la primera vez que instalas una app fuera de Play Store, activa el permiso para **"Instalar aplicaciones desconocidas"**.
 4. Si aparece un aviso de Google Play Protect, toca en **"Más detalles" -> "Instalar de todos modos"**.
@@ -70,6 +71,15 @@
 
 ---
 
+## Apoya el desarrollo
+
+**uMusic** es un proyecto gratuito y de código abierto. Si disfrutas la aplicación y deseas apoyar su desarrollo de forma totalmente voluntaria, puedes invitarme un café en Ko-fi:
+
+- **[☕ Apoyar en Ko-fi](https://ko-fi.com/yungsander)**
+- También puedes apoyar dejando una estrella en el repositorio o reportando sugerencias en [**Issues**](https://github.com/yungsander/uMusic/issues).
+
+---
+
 <div align="center">
-  Desarrollado con 💙 por <a href="https://github.com/yungsander">@yungdresan</a>
+  desarrollado con mucho cariño por <a href="https://github.com/yungsander">@yungdresan</a>
 </div>
