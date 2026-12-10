@@ -1,0 +1,9 @@
+uMusic is a lightweight, 100% offline local music player for Android inspired by the 2000s Frutiger Aero aesthetic. It combines glossy translucent glassmorphism cards, fluid waves, and floating bubbles with practical daily audio tools—completely free, open-source, and without ads or tracking.
+
+Key Features:
+- Frutiger Aero UI & Dark Mode: Glossy translucent design with animated circular theme transitions and dynamic colors automatically extracted from your album covers.
+- Synced Karaoke Lyrics: Automatic lyric fetching with title cleanup, offline caching, manual search, fine timing offset (-0.5s / +0.5s), and .lrc export.
+- Built-in Ringtone Maker & Audio Trimmer: Native waveform editor (powered by Android MediaCodec/MediaMuxer) with loop preview, fade-in/fade-out envelopes, and direct export as ringtone, notification, alarm, or audio clip.
+- Audio Customization: Built-in equalizer, smooth crossfade between tracks, and sleep timer with gradual volume fade-out.
+- Smart Playlists & Listening Stats: Automatic Most Played and Recently Played lists, folder filtering, tag editing, and playback statistics.
+- Lightweight & Offline-First: Runs entirely offline (~20 MB APK) with lockscreen and Bluetooth media controls.
