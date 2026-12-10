@@ -82,11 +82,19 @@ class _LyricsPanelState extends State<LyricsPanel>
   }
 
   Future<void> _loadOffset() async {
+    final songId = widget.song.id;
     try {
       final prefs = await SharedPreferences.getInstance();
-      final saved = prefs.getInt('umusic_lyric_offset_${widget.song.id}') ?? 0;
-      if (mounted && saved != _offsetMs) {
-        setState(() => _offsetMs = saved);
+      final saved = prefs.getInt('umusic_lyric_offset_$songId') ?? 0;
+      if (!mounted || widget.song.id != songId) return;
+      if (saved != _offsetMs) {
+        setState(() {
+          _offsetMs = saved;
+          _activeIndex = -1;
+        });
+        if (_data != null && !_loading) {
+          _scheduleInitialCenter();
+        }
       }
     } catch (_) {}
   }
@@ -324,6 +332,16 @@ class _LyricsPanelState extends State<LyricsPanel>
     _scheduleInitialCenter();
   }
 
+  ButtonStyle _compactBtnStyle({double width = 28}) {
+    return IconButton.styleFrom(
+      padding: EdgeInsets.zero,
+      minimumSize: Size(width, 32),
+      maximumSize: Size(width, 32),
+      tapTargetSize: MaterialTapTargetSize.shrinkWrap,
+      visualDensity: VisualDensity.compact,
+    );
+  }
+
   @override
   Widget build(BuildContext context) {
     final c = context.aero;
@@ -334,182 +352,171 @@ class _LyricsPanelState extends State<LyricsPanel>
     final card = GlassCard(
       padding: EdgeInsets.fromLTRB(
         widget.isFullScreen ? 20 : 14,
-        10,
+        8,
         8,
         12,
       ),
       radius: 28,
       child: Column(
         children: [
-          Row(
-            children: [
-              Icon(Icons.lyrics_rounded, size: 18, color: c.primary),
-              const SizedBox(width: 6),
-              Expanded(
-                child: Text(
-                  isSynced
-                      ? (_offsetMs == 0
-                          ? 'Sincronizada'
-                          : 'Sync ${_offsetMs > 0 ? '+' : ''}${(_offsetMs / 1000).toStringAsFixed(1)}s')
-                      : 'Letra',
-                  maxLines: 1,
-                  softWrap: false,
-                  overflow: TextOverflow.ellipsis,
-                  style: TextStyle(
-                    fontSize: 12.5,
-                    fontWeight: FontWeight.w700,
-                    color: c.textSecondary,
-                  ),
-                ),
-              ),
-              if (isSynced) ...[
-                IconButton(
-                  tooltip: 'Atrasar letra 0.5s',
-                  visualDensity: VisualDensity.compact,
-                  padding: EdgeInsets.zero,
-                  constraints:
-                      const BoxConstraints(minWidth: 28, minHeight: 30),
-                  icon: Icon(
-                    Icons.remove_rounded,
-                    size: 18,
-                    color: c.textSecondary,
-                  ),
-                  onPressed: () => _changeOffset(-500),
-                ),
-                IconButton(
-                  tooltip: 'Adelantar letra 0.5s',
-                  visualDensity: VisualDensity.compact,
-                  padding: EdgeInsets.zero,
-                  constraints:
-                      const BoxConstraints(minWidth: 28, minHeight: 30),
-                  icon: Icon(
-                    Icons.add_rounded,
-                    size: 18,
-                    color: c.textSecondary,
-                  ),
-                  onPressed: () => _changeOffset(500),
-                ),
-              ],
-              if (widget.isFullScreen) ...[
-                if (hasLyrics)
-                  IconButton(
-                    tooltip: 'Exportar archivo .lrc',
-                    visualDensity: VisualDensity.compact,
-                    padding: EdgeInsets.zero,
-                    constraints:
-                        const BoxConstraints(minWidth: 32, minHeight: 32),
-                    icon: _exporting
-                        ? SizedBox(
-                            width: 15,
-                            height: 15,
-                            child: CircularProgressIndicator(
-                              strokeWidth: 2,
-                              color: c.primary,
-                            ),
-                          )
-                        : Icon(
-                            Icons.save_alt_rounded,
-                            size: 18,
-                            color: c.textPrimary,
-                          ),
-                    onPressed: _exporting ? null : _exportLrc,
-                  ),
-                IconButton(
-                  tooltip: 'Buscar letra manualmente',
-                  visualDensity: VisualDensity.compact,
-                  padding: EdgeInsets.zero,
-                  constraints:
-                      const BoxConstraints(minWidth: 32, minHeight: 32),
-                  icon: Icon(
-                    Icons.search_rounded,
-                    size: 19,
-                    color: c.textPrimary,
-                  ),
-                  onPressed: _openManualSearch,
-                ),
-              ] else
-                PopupMenuButton<String>(
-                  tooltip: 'Más opciones de letra',
-                  padding: EdgeInsets.zero,
-                  constraints:
-                      const BoxConstraints(minWidth: 30, minHeight: 30),
-                  icon: _exporting
-                      ? SizedBox(
-                          width: 15,
-                          height: 15,
-                          child: CircularProgressIndicator(
-                            strokeWidth: 2,
-                            color: c.primary,
-                          ),
-                        )
-                      : Icon(
-                          Icons.more_vert_rounded,
-                          size: 19,
-                          color: c.textPrimary,
-                        ),
-                  onSelected: (value) {
-                    if (value == 'search') {
-                      _openManualSearch();
-                    } else if (value == 'export') {
-                      _exportLrc();
-                    }
-                  },
-                  itemBuilder: (_) => [
-                    const PopupMenuItem<String>(
-                      value: 'search',
-                      child: Row(
-                        children: [
-                          Icon(Icons.search_rounded, size: 19),
-                          SizedBox(width: 10),
-                          Text('Buscar letra'),
-                        ],
-                      ),
+          SizedBox(
+            height: 34,
+            child: Row(
+              children: [
+                Icon(Icons.lyrics_rounded, size: 18, color: c.primary),
+                const SizedBox(width: 6),
+                Expanded(
+                  child: Text(
+                    isSynced
+                        ? (_offsetMs == 0
+                            ? 'Sincronizada'
+                            : 'Sync ${_offsetMs > 0 ? '+' : ''}${(_offsetMs / 1000).toStringAsFixed(1)}s')
+                        : 'Letra',
+                    maxLines: 1,
+                    softWrap: false,
+                    overflow: TextOverflow.fade,
+                    style: TextStyle(
+                      fontSize: 12.5,
+                      fontWeight: FontWeight.w700,
+                      color: c.textSecondary,
                     ),
-                    if (hasLyrics)
+                  ),
+                ),
+                if (isSynced) ...[
+                  IconButton(
+                    tooltip: 'Atrasar letra 0.5s',
+                    style: _compactBtnStyle(width: 26),
+                    icon: Icon(
+                      Icons.remove_rounded,
+                      size: 18,
+                      color: c.textSecondary,
+                    ),
+                    onPressed: () => _changeOffset(-500),
+                  ),
+                  IconButton(
+                    tooltip: 'Adelantar letra 0.5s',
+                    style: _compactBtnStyle(width: 26),
+                    icon: Icon(
+                      Icons.add_rounded,
+                      size: 18,
+                      color: c.textSecondary,
+                    ),
+                    onPressed: () => _changeOffset(500),
+                  ),
+                ],
+                if (widget.isFullScreen) ...[
+                  if (hasLyrics)
+                    IconButton(
+                      tooltip: 'Exportar archivo .lrc',
+                      style: _compactBtnStyle(width: 30),
+                      icon: _exporting
+                          ? SizedBox(
+                              width: 15,
+                              height: 15,
+                              child: CircularProgressIndicator(
+                                strokeWidth: 2,
+                                color: c.primary,
+                              ),
+                            )
+                          : Icon(
+                              Icons.save_alt_rounded,
+                              size: 18,
+                              color: c.textPrimary,
+                            ),
+                      onPressed: _exporting ? null : _exportLrc,
+                    ),
+                  IconButton(
+                    tooltip: 'Buscar letra manualmente',
+                    style: _compactBtnStyle(width: 30),
+                    icon: Icon(
+                      Icons.search_rounded,
+                      size: 19,
+                      color: c.textPrimary,
+                    ),
+                    onPressed: _openManualSearch,
+                  ),
+                ] else
+                  PopupMenuButton<String>(
+                    tooltip: 'Más opciones de letra',
+                    padding: EdgeInsets.zero,
+                    onSelected: (value) {
+                      if (value == 'search') {
+                        _openManualSearch();
+                      } else if (value == 'export') {
+                        _exportLrc();
+                      }
+                    },
+                    itemBuilder: (_) => [
                       const PopupMenuItem<String>(
-                        value: 'export',
+                        value: 'search',
                         child: Row(
                           children: [
-                            Icon(Icons.save_alt_rounded, size: 19),
+                            Icon(Icons.search_rounded, size: 19),
                             SizedBox(width: 10),
-                            Text('Exportar .lrc'),
+                            Text('Buscar letra'),
                           ],
                         ),
                       ),
-                  ],
-                ),
-              if (widget.onToggleFullScreen != null)
+                      if (hasLyrics)
+                        const PopupMenuItem<String>(
+                          value: 'export',
+                          child: Row(
+                            children: [
+                              Icon(Icons.save_alt_rounded, size: 19),
+                              SizedBox(width: 10),
+                              Text('Exportar .lrc'),
+                            ],
+                          ),
+                        ),
+                    ],
+                    child: SizedBox(
+                      width: 28,
+                      height: 32,
+                      child: Center(
+                        child: _exporting
+                            ? SizedBox(
+                                width: 15,
+                                height: 15,
+                                child: CircularProgressIndicator(
+                                  strokeWidth: 2,
+                                  color: c.primary,
+                                ),
+                              )
+                            : Icon(
+                                Icons.more_vert_rounded,
+                                size: 19,
+                                color: c.textPrimary,
+                              ),
+                      ),
+                    ),
+                  ),
+                if (widget.onToggleFullScreen != null)
+                  IconButton(
+                    tooltip: widget.isFullScreen
+                        ? 'Salir de pantalla completa'
+                        : 'Karaoke a pantalla completa',
+                    style: _compactBtnStyle(width: 28),
+                    icon: Icon(
+                      widget.isFullScreen
+                          ? Icons.fullscreen_exit_rounded
+                          : Icons.fullscreen_rounded,
+                      size: 20,
+                      color: c.textPrimary,
+                    ),
+                    onPressed: widget.onToggleFullScreen,
+                  ),
                 IconButton(
-                  tooltip: widget.isFullScreen
-                      ? 'Salir de pantalla completa'
-                      : 'Karaoke a pantalla completa',
-                  visualDensity: VisualDensity.compact,
-                  padding: EdgeInsets.zero,
-                  constraints:
-                      const BoxConstraints(minWidth: 30, minHeight: 30),
+                  tooltip: 'Volver a la portada',
+                  style: _compactBtnStyle(width: 28),
                   icon: Icon(
-                    widget.isFullScreen
-                        ? Icons.fullscreen_exit_rounded
-                        : Icons.fullscreen_rounded,
-                    size: 20,
+                    Icons.close_rounded,
+                    size: 19,
                     color: c.textPrimary,
                   ),
-                  onPressed: widget.onToggleFullScreen,
+                  onPressed: widget.onClose,
                 ),
-              IconButton(
-                tooltip: 'Volver a la portada',
-                visualDensity: VisualDensity.compact,
-                padding: EdgeInsets.zero,
-                constraints:
-                    const BoxConstraints(minWidth: 30, minHeight: 30),
-                icon: Icon(
-                  Icons.close_rounded,
-                  size: 19,
-                  color: c.textPrimary,
-                ),
-                onPressed: widget.onClose,
-              ),
-            ],
+              ],
+            ),
           ),
           Divider(height: 1, color: c.border),
           const SizedBox(height: 4),
@@ -735,14 +742,14 @@ class _KaraokeLyricLine extends StatelessWidget {
     final litColor = aero.isDark ? Colors.white : aero.primary;
     final glowColor = aero.isDark
         ? Colors.white.withValues(alpha: 0.45)
-        : aero.primary.withValues(alpha: 0.35);
+        : aero.primary.withValues(alpha: 0.28);
 
     final litStyle = baseStyle.copyWith(
       color: litColor,
       shadows: [
         Shadow(color: glowColor, blurRadius: 8),
         Shadow(
-          color: aero.primary.withValues(alpha: aero.isDark ? 0.32 : 0.15),
+          color: aero.primary.withValues(alpha: aero.isDark ? 0.32 : 0.14),
           blurRadius: 14,
         ),
       ],
@@ -846,7 +853,7 @@ class _KaraokeLyricLine extends StatelessWidget {
       children: [
         Text(lineText, maxLines: 1, style: baseStyle),
         ShaderMask(
-          blendMode: BlendMode.srcIn,
+          blendMode: BlendMode.dstIn,
           shaderCallback: (bounds) {
             return LinearGradient(
               begin: Alignment.centerLeft,

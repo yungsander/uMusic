@@ -592,10 +592,18 @@ class PlayerProvider extends ChangeNotifier
     }
   }
 
+  void _ensurePlaying() {
+    if (_queue.isEmpty || _player.playing) return;
+    _player.play().catchError((Object e) {
+      debugPrint('Error al reproducir: $e');
+    });
+  }
+
   Future<void> next() async {
     await _engine.cancel();
     if (_player.hasNext) {
       await _player.seekToNext();
+      _ensurePlaying();
     } else if (loopMode == LoopMode.all && _queue.isNotEmpty) {
       await playAt(0);
     }
@@ -605,8 +613,10 @@ class PlayerProvider extends ChangeNotifier
     await _engine.cancel();
     if (_player.hasPrevious) {
       await _player.seekToPrevious();
+      _ensurePlaying();
     } else {
       await _player.seek(Duration.zero);
+      _ensurePlaying();
     }
   }
 
@@ -721,11 +731,7 @@ class PlayerProvider extends ChangeNotifier
     current = _queue[index];
     notifyListeners();
     await _player.seek(Duration.zero, index: index);
-    if (!_player.playing) {
-      _player.play().catchError((Object e) {
-        debugPrint('Error al reproducir: $e');
-      });
-    }
+    _ensurePlaying();
     _savePlayback();
   }
 

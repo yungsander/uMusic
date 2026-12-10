@@ -503,8 +503,8 @@ class AeroThemeScope extends InheritedWidget {
 }
 
 /// Interpola suavemente los colores Aero y el color primario de Material
-/// cuando cambia la paleta de portada.
-class DynamicAeroScope extends StatelessWidget {
+/// cuando cambia la paleta de portada o se activan/desactivan los colores dinámicos.
+class DynamicAeroScope extends StatefulWidget {
   final ArtworkPalette? palette;
   final Widget child;
   final Duration duration;
@@ -513,39 +513,115 @@ class DynamicAeroScope extends StatelessWidget {
     super.key,
     required this.palette,
     required this.child,
-    this.duration = const Duration(milliseconds: 450),
+    this.duration = const Duration(milliseconds: 520),
   });
+
+  @override
+  State<DynamicAeroScope> createState() => _DynamicAeroScopeState();
+}
+
+class _DynamicAeroScopeState extends State<DynamicAeroScope>
+    with SingleTickerProviderStateMixin {
+  late final AnimationController _controller;
+  late AeroColorsTween _tween;
+  late AeroColors _current;
+  bool? _isDark;
+
+  @override
+  void initState() {
+    super.initState();
+    _controller = AnimationController(
+      vsync: this,
+      duration: widget.duration,
+    )..addListener(_onTick);
+  }
+
+  AeroColors _resolveTarget(ArtworkPalette? palette, bool isDark) {
+    return palette == null
+        ? (isDark ? AeroColors.dark : AeroColors.light)
+        : AeroColors.fromPalette(palette, isDark: isDark);
+  }
+
+  void _animateTo(AeroColors target) {
+    if (_tween.end == target) return;
+    _tween = AeroColorsTween(begin: _current, end: target);
+    _controller
+      ..value = 0.0
+      ..forward();
+  }
+
+  void _onTick() {
+    final t = Curves.easeOutCubic.transform(_controller.value);
+    setState(() {
+      _current = _tween.lerp(t);
+    });
+  }
+
+  @override
+  void didChangeDependencies() {
+    super.didChangeDependencies();
+    final isDark = Theme.of(context).brightness == Brightness.dark;
+    final target = _resolveTarget(widget.palette, isDark);
+
+    if (_isDark == null) {
+      _isDark = isDark;
+      _current = target;
+      _tween = AeroColorsTween(begin: target, end: target);
+      return;
+    }
+
+    // Al cambiar entre modo claro y oscuro, ThemeRevealHost ya hace la onda
+    // circular; aplicamos la paleta destino al instante para que no quede a medias.
+    if (_isDark != isDark) {
+      _isDark = isDark;
+      _controller.stop();
+      _current = target;
+      _tween = AeroColorsTween(begin: target, end: target);
+      return;
+    }
+
+    _animateTo(target);
+  }
+
+  @override
+  void didUpdateWidget(covariant DynamicAeroScope oldWidget) {
+    super.didUpdateWidget(oldWidget);
+    if (oldWidget.duration != widget.duration) {
+      _controller.duration = widget.duration;
+    }
+    if (oldWidget.palette != widget.palette && _isDark != null) {
+      _animateTo(_resolveTarget(widget.palette, _isDark!));
+    }
+  }
+
+  @override
+  void dispose() {
+    _controller.removeListener(_onTick);
+    _controller.dispose();
+    super.dispose();
+  }
 
   @override
   Widget build(BuildContext context) {
     final baseTheme = Theme.of(context);
-    final isDark = baseTheme.brightness == Brightness.dark;
-    final target = palette == null
-        ? (isDark ? AeroColors.dark : AeroColors.light)
-        : AeroColors.fromPalette(palette!, isDark: isDark);
+    final colors = _current;
 
-    return TweenAnimationBuilder<AeroColors>(
-      tween: AeroColorsTween(begin: target, end: target),
-      duration: duration,
-      curve: Curves.easeOutCubic,
-      builder: (_, colors, child) => AeroThemeScope(
-        colors: colors,
-        child: Theme(
-          data: baseTheme.copyWith(
-            colorScheme: baseTheme.colorScheme.copyWith(
-              primary: colors.primary,
-              onPrimary: colors.onPrimary,
-            ),
-            iconTheme: IconThemeData(color: colors.textPrimary),
-            dividerColor: colors.border,
-            appBarTheme: baseTheme.appBarTheme.copyWith(
-              foregroundColor: colors.textPrimary,
-            ),
+    return AeroThemeScope(
+      colors: colors,
+      child: Theme(
+        data: baseTheme.copyWith(
+          colorScheme: baseTheme.colorScheme.copyWith(
+            primary: colors.primary,
+            onPrimary: colors.onPrimary,
           ),
-          child: child!,
+          iconTheme: IconThemeData(color: colors.textPrimary),
+          dividerColor: colors.border,
+          appBarTheme: baseTheme.appBarTheme.copyWith(
+            foregroundColor: colors.textPrimary,
+          ),
         ),
+        child: widget.child,
       ),
-      child: child,
     );
   }
 }

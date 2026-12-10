@@ -5,6 +5,7 @@ import '../../core/theme/theme_controller.dart';
 import '../../widgets/aero.dart';
 import '../audio/audio_settings_screen.dart';
 import '../library/providers/library_provider.dart';
+import 'about_screen.dart' show AeroScrollBehavior;
 import 'folder_filter_screen.dart';
 
 class SettingsScreen extends StatelessWidget {
@@ -41,131 +42,134 @@ class SettingsScreen extends StatelessWidget {
           style: TextStyle(fontSize: 20, fontWeight: FontWeight.w700),
         ),
       ),
-      body: ListView(
-        padding: const EdgeInsets.fromLTRB(14, 8, 14, 32),
-        children: [
-          _sectionLabel(c, 'APARIENCIA'),
-          const _ThemeTile(),
-          const SizedBox(height: 10),
-          const _DynamicColorsTile(),
-          const SizedBox(height: 20),
-          _sectionLabel(c, 'AUDIO'),
-          GlassTile(
-            onTap: () => Navigator.of(context).push(
-              MaterialPageRoute(
-                builder: (_) => const AudioSettingsScreen(),
+      body: ScrollConfiguration(
+        behavior: const AeroScrollBehavior(),
+        child: ListView(
+          padding: const EdgeInsets.fromLTRB(14, 8, 14, 32),
+          children: [
+            _sectionLabel(c, 'APARIENCIA'),
+            const _ThemeTile(),
+            const SizedBox(height: 10),
+            const _DynamicColorsTile(),
+            const SizedBox(height: 20),
+            _sectionLabel(c, 'AUDIO'),
+            GlassTile(
+              onTap: () => Navigator.of(context).push(
+                MaterialPageRoute(
+                  builder: (_) => const AudioSettingsScreen(),
+                ),
+              ),
+              child: Row(
+                children: [
+                  Icon(Icons.graphic_eq, color: c.primary),
+                  const SizedBox(width: 14),
+                  Expanded(
+                    child: Column(
+                      crossAxisAlignment: CrossAxisAlignment.start,
+                      children: [
+                        Text(
+                          'Audio y ecualizador',
+                          style: TextStyle(
+                            fontSize: 15,
+                            fontWeight: FontWeight.w600,
+                            color: c.textPrimary,
+                          ),
+                        ),
+                        const SizedBox(height: 2),
+                        Text(
+                          'Bandas de frecuencia, presets y crossfade',
+                          style: TextStyle(
+                            fontSize: 12.5,
+                            color: c.textSecondary,
+                          ),
+                        ),
+                      ],
+                    ),
+                  ),
+                  Icon(Icons.chevron_right_rounded, color: c.textSecondary),
+                ],
               ),
             ),
-            child: Row(
-              children: [
-                Icon(Icons.graphic_eq, color: c.primary),
-                const SizedBox(width: 14),
-                Expanded(
-                  child: Column(
-                    crossAxisAlignment: CrossAxisAlignment.start,
-                    children: [
-                      Text(
-                        'Audio y ecualizador',
-                        style: TextStyle(
-                          fontSize: 15,
-                          fontWeight: FontWeight.w600,
-                          color: c.textPrimary,
-                        ),
-                      ),
-                      const SizedBox(height: 2),
-                      Text(
-                        'Bandas de frecuencia, presets y crossfade',
-                        style: TextStyle(
-                          fontSize: 12.5,
-                          color: c.textSecondary,
-                        ),
-                      ),
-                    ],
-                  ),
+            const SizedBox(height: 20),
+            _sectionLabel(c, 'BIBLIOTECA'),
+            GlassTile(
+              onTap: () => Navigator.of(context).push(
+                MaterialPageRoute(
+                  builder: (_) => const FolderFilterScreen(),
                 ),
-                Icon(Icons.chevron_right_rounded, color: c.textSecondary),
-              ],
-            ),
-          ),
-          const SizedBox(height: 20),
-          _sectionLabel(c, 'BIBLIOTECA'),
-          GlassTile(
-            onTap: () => Navigator.of(context).push(
-              MaterialPageRoute(
-                builder: (_) => const FolderFilterScreen(),
+              ),
+              child: Row(
+                children: [
+                  Icon(Icons.folder_special_rounded, color: c.primary),
+                  const SizedBox(width: 14),
+                  Expanded(
+                    child: Column(
+                      crossAxisAlignment: CrossAxisAlignment.start,
+                      children: [
+                        Text(
+                          'Carpetas de música',
+                          style: TextStyle(
+                            fontSize: 15,
+                            fontWeight: FontWeight.w600,
+                            color: c.textPrimary,
+                          ),
+                        ),
+                        const SizedBox(height: 2),
+                        Text(
+                          '$visibleFolders de ${folders.length} carpetas activas'
+                          '${hiddenSongs > 0 ? ' ($hiddenSongs audios ocultos)' : ''}',
+                          style: TextStyle(
+                            fontSize: 12.5,
+                            color: c.textSecondary,
+                          ),
+                        ),
+                      ],
+                    ),
+                  ),
+                  Icon(Icons.chevron_right_rounded, color: c.textSecondary),
+                ],
               ),
             ),
-            child: Row(
-              children: [
-                Icon(Icons.folder_special_rounded, color: c.primary),
-                const SizedBox(width: 14),
-                Expanded(
-                  child: Column(
-                    crossAxisAlignment: CrossAxisAlignment.start,
-                    children: [
-                      Text(
-                        'Carpetas de música',
-                        style: TextStyle(
-                          fontSize: 15,
-                          fontWeight: FontWeight.w600,
-                          color: c.textPrimary,
+            const SizedBox(height: 10),
+            GlassTile(
+              onTap: () => lib.setIgnoreShortAudio(!lib.ignoreShortAudio),
+              child: Row(
+                children: [
+                  Icon(Icons.timer_off_outlined, color: c.primary),
+                  const SizedBox(width: 14),
+                  Expanded(
+                    child: Column(
+                      crossAxisAlignment: CrossAxisAlignment.start,
+                      children: [
+                        Text(
+                          'Ocultar audios cortos',
+                          style: TextStyle(
+                            fontSize: 15,
+                            fontWeight: FontWeight.w600,
+                            color: c.textPrimary,
+                          ),
                         ),
-                      ),
-                      const SizedBox(height: 2),
-                      Text(
-                        '$visibleFolders de ${folders.length} carpetas activas'
-                        '${hiddenSongs > 0 ? ' ($hiddenSongs audios ocultos)' : ''}',
-                        style: TextStyle(
-                          fontSize: 12.5,
-                          color: c.textSecondary,
+                        const SizedBox(height: 2),
+                        Text(
+                          'Ignora pistas de 30 segundos o menos (tonos o notas de voz)',
+                          style: TextStyle(
+                            fontSize: 12.5,
+                            color: c.textSecondary,
+                          ),
                         ),
-                      ),
-                    ],
+                      ],
+                    ),
                   ),
-                ),
-                Icon(Icons.chevron_right_rounded, color: c.textSecondary),
-              ],
-            ),
-          ),
-          const SizedBox(height: 10),
-          GlassTile(
-            onTap: () => lib.setIgnoreShortAudio(!lib.ignoreShortAudio),
-            child: Row(
-              children: [
-                Icon(Icons.timer_off_outlined, color: c.primary),
-                const SizedBox(width: 14),
-                Expanded(
-                  child: Column(
-                    crossAxisAlignment: CrossAxisAlignment.start,
-                    children: [
-                      Text(
-                        'Ocultar audios cortos',
-                        style: TextStyle(
-                          fontSize: 15,
-                          fontWeight: FontWeight.w600,
-                          color: c.textPrimary,
-                        ),
-                      ),
-                      const SizedBox(height: 2),
-                      Text(
-                        'Ignora pistas de 30 segundos o menos (tonos o notas de voz)',
-                        style: TextStyle(
-                          fontSize: 12.5,
-                          color: c.textSecondary,
-                        ),
-                      ),
-                    ],
+                  Switch(
+                    value: lib.ignoreShortAudio,
+                    activeThumbColor: c.primary,
+                    onChanged: lib.setIgnoreShortAudio,
                   ),
-                ),
-                Switch(
-                  value: lib.ignoreShortAudio,
-                  activeThumbColor: c.primary,
-                  onChanged: lib.setIgnoreShortAudio,
-                ),
-              ],
+                ],
+              ),
             ),
-          ),
-        ],
+          ],
+        ),
       ),
     );
   }

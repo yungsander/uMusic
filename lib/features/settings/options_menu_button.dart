@@ -2,6 +2,7 @@ import 'package:material_ui/material_ui.dart';
 import 'package:provider/provider.dart';
 import '../../core/theme/app_theme.dart';
 import '../library/providers/library_provider.dart';
+import 'about_screen.dart';
 import 'settings_screen.dart';
 
 enum _Option { settings, refresh, about }
@@ -31,11 +32,8 @@ class OptionsMenuButton extends StatelessWidget {
             ),
           );
       case _Option.about:
-        showAboutDialog(
-          context: context,
-          applicationName: 'uMusic',
-          applicationVersion: '1.0.0',
-          applicationLegalese: 'Reproductor de música local',
+        Navigator.of(context).push(
+          MaterialPageRoute(builder: (_) => const AboutScreen()),
         );
     }
   }
