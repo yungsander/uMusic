@@ -58,6 +58,7 @@
 2. Abre el archivo descargado desde tu gestor de archivos en Android.
 3. Si es la primera vez que instalas una app fuera de Play Store, activa el permiso para **"Instalar aplicaciones desconocidas"**.
 4. Si aparece un aviso de Google Play Protect, toca en **"Más detalles" -> "Instalar de todos modos"**.
+5. **Actualizar automáticamente con [Obtainium](https://obtainium.imranr.dev/):** Añade `https://github.com/yungsander/umusic` en la app para recibir nuevas versiones al instante.
 
 ---
 
