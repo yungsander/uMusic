@@ -1,5 +1,7 @@
+import 'package:flutter/services.dart' show PlatformException;
 import 'package:material_ui/material_ui.dart';
 import 'package:provider/provider.dart';
+import '../../../core/services/m3u_importer.dart';
 import '../../../core/theme/app_theme.dart';
 import '../../../core/utils/text_utils.dart';
 import '../../../widgets/aero.dart';
@@ -7,18 +9,19 @@ import '../../../widgets/mini_player.dart';
 import '../../collections/providers/playlists_provider.dart';
 import '../../collections/screens/playlist_screen.dart';
 import '../../collections/screens/smart_playlist_screen.dart';
+import '../../collections/widgets/import_m3u_dialog.dart';
 import '../../collections/widgets/name_dialog.dart';
 import '../../collections/widgets/playlist_tile.dart';
 import '../../player/providers/player_provider.dart';
+import '../../settings/options_menu_button.dart';
+import '../../settings/settings_screen.dart';
 import '../providers/library_provider.dart';
 import '../widgets/category_chips.dart';
 import '../widgets/group_tile.dart';
 import '../widgets/search_field.dart';
 import '../widgets/song_tile.dart';
-import 'group_screen.dart';
 import '../widgets/sort_button.dart';
-import '../../settings/options_menu_button.dart';
-import '../../settings/settings_screen.dart';
+import 'group_screen.dart';
 
 class LibraryScreen extends StatefulWidget {
   const LibraryScreen({super.key});
@@ -220,7 +223,7 @@ class _LibraryScreenState extends State<LibraryScreen> {
         .toList();
 
     final showSmartSection = q.isEmpty;
-    final headerCount = showSmartSection ? 4 : 1;
+    final headerCount = showSmartSection ? 5 : 2;
 
     return ListView.builder(
       keyboardDismissBehavior: ScrollViewKeyboardDismissBehavior.onDrag,
@@ -264,8 +267,10 @@ class _LibraryScreenState extends State<LibraryScreen> {
             );
           }
           if (i == 3) return _newPlaylistTile(collections);
-        } else if (i == 0) {
-          return _newPlaylistTile(collections);
+          if (i == 4) return _importPlaylistTile(lib, collections);
+        } else {
+          if (i == 0) return _newPlaylistTile(collections);
+          if (i == 1) return _importPlaylistTile(lib, collections);
         }
 
         final p = items[i - headerCount];
@@ -538,6 +543,102 @@ class _LibraryScreenState extends State<LibraryScreen> {
             ),
           ],
         ),
+      ),
+    );
+  }
+
+  Widget _importPlaylistTile(
+    LibraryProvider lib,
+    PlaylistsProvider collections,
+  ) {
+    final c = context.aero;
+
+    return Padding(
+      padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 5),
+      child: GlassTile(
+        onTap: () => _importM3u(lib, collections),
+        child: Row(
+          children: [
+            Container(
+              width: 46,
+              height: 46,
+              decoration: BoxDecoration(
+                borderRadius: BorderRadius.circular(14),
+                color: c.primary.withValues(alpha: 0.14),
+              ),
+              child: Icon(Icons.file_upload_outlined, color: c.primary),
+            ),
+            const SizedBox(width: 12),
+            Text(
+              'Importar playlist (.m3u)',
+              style: TextStyle(
+                fontSize: 15,
+                fontWeight: FontWeight.w600,
+                color: c.textPrimary,
+              ),
+            ),
+          ],
+        ),
+      ),
+    );
+  }
+
+  Future<void> _importM3u(
+    LibraryProvider lib,
+    PlaylistsProvider collections,
+  ) async {
+    final messenger = ScaffoldMessenger.of(context);
+    final navigator = Navigator.of(context);
+
+    M3uImportResult? result;
+    try {
+      result = await M3uImporter.pickAndParse(lib.songs);
+    } on FormatException catch (e) {
+      messenger
+        ..hideCurrentSnackBar()
+        ..showSnackBar(
+          SnackBar(
+            content: Text(e.message),
+            behavior: SnackBarBehavior.floating,
+          ),
+        );
+      return;
+    } on PlatformException catch (e) {
+      messenger
+        ..hideCurrentSnackBar()
+        ..showSnackBar(
+          SnackBar(
+            content: Text(e.message ?? 'No se pudo leer el archivo M3U'),
+            behavior: SnackBarBehavior.floating,
+          ),
+        );
+      return;
+    }
+
+    if (result == null || !mounted) return;
+
+    final name = await showImportM3uDialog(context, result);
+    if (name == null || !mounted) return;
+
+    final id = collections.createPlaylist(
+      name,
+      songIds: result.matchedSongIds,
+    );
+
+    messenger
+      ..hideCurrentSnackBar()
+      ..showSnackBar(
+        SnackBar(
+          content: Text(
+            'Playlist «$name» importada (${result.matchedSongIds.length} canciones)',
+          ),
+          behavior: SnackBarBehavior.floating,
+        ),
+      );
+
+    navigator.push(
+      MaterialPageRoute(
+        builder: (_) => PlaylistScreen(playlistId: id),
       ),
     );
   }

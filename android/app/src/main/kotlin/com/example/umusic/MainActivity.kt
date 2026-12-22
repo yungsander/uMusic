@@ -16,10 +16,12 @@ import android.os.Build
 import android.os.Environment
 import android.os.ParcelFileDescriptor
 import android.provider.MediaStore
+import android.provider.OpenableColumns
 import android.provider.Settings
 import com.ryanheise.audioservice.AudioServiceActivity
 import io.flutter.embedding.engine.FlutterEngine
 import io.flutter.plugin.common.MethodChannel
+import java.io.ByteArrayOutputStream
 import java.io.File
 import java.io.FileOutputStream
 import java.nio.ByteBuffer
@@ -36,6 +38,8 @@ class MainActivity : AudioServiceActivity() {
     private val channelName = "com.example.umusic/media"
     private val deleteRequestCode = 4242
     private var pendingDelete: MethodChannel.Result? = null
+    private val pickM3uRequestCode = 4243
+    private var pendingPickM3u: MethodChannel.Result? = null
     private val worker = Executors.newSingleThreadExecutor()
 
     override fun configureFlutterEngine(flutterEngine: FlutterEngine) {
@@ -50,6 +54,9 @@ class MainActivity : AudioServiceActivity() {
                         } else {
                             deleteAudio(id, result)
                         }
+                    }
+                    "pickM3uFile" -> {
+                        pickM3uFile(result)
                     }
                     "scanFile" -> {
                         val path = call.argument<String>("path")
@@ -846,6 +853,94 @@ class MainActivity : AudioServiceActivity() {
             pendingDelete = null
             return
         }
+        if (requestCode == pickM3uRequestCode) {
+            handlePickM3uResult(resultCode, data)
+            return
+        }
         super.onActivityResult(requestCode, resultCode, data)
+    }
+
+    private fun pickM3uFile(result: MethodChannel.Result) {
+        try {
+            pendingPickM3u?.success(null)
+            pendingPickM3u = result
+            val intent = Intent(Intent.ACTION_OPEN_DOCUMENT).apply {
+                addCategory(Intent.CATEGORY_OPENABLE)
+                // Algunos gestores de archivos no asignan audio/x-mpegurl a .m3u/.m3u8.
+                type = "*/*"
+            }
+            startActivityForResult(intent, pickM3uRequestCode)
+        } catch (e: Exception) {
+            pendingPickM3u = null
+            result.error("PICK_M3U_FAILED", e.message, null)
+        }
+    }
+
+    private fun handlePickM3uResult(resultCode: Int, data: Intent?) {
+        val callback = pendingPickM3u
+        pendingPickM3u = null
+        val uri = data?.data
+        if (resultCode != Activity.RESULT_OK || uri == null || callback == null) {
+            callback?.success(null)
+            return
+        }
+
+        worker.execute {
+            try {
+                val displayName = resolveDisplayName(uri) ?: "playlist.m3u"
+                val maxBytes = 5 * 1024 * 1024 // 5 MB
+                val bytes = contentResolver.openInputStream(uri)?.use { input ->
+                    val out = ByteArrayOutputStream()
+                    val buf = ByteArray(8192)
+                    var total = 0
+                    while (true) {
+                        val read = input.read(buf)
+                        if (read < 0) break
+                        total += read
+                        if (total > maxBytes) {
+                            throw IllegalStateException(
+                                "El archivo es demasiado grande para ser una playlist M3U"
+                            )
+                        }
+                        out.write(buf, 0, read)
+                    }
+                    out.toByteArray()
+                } ?: throw IllegalStateException("No se pudo leer el archivo seleccionado")
+
+                runOnUiThread {
+                    callback.success(
+                        mapOf(
+                            "name" to displayName,
+                            "bytes" to bytes
+                        )
+                    )
+                }
+            } catch (e: Exception) {
+                runOnUiThread {
+                    callback.error("READ_M3U_FAILED", e.message, null)
+                }
+            }
+        }
+    }
+
+    private fun resolveDisplayName(uri: Uri): String? {
+        return try {
+            contentResolver.query(
+                uri,
+                arrayOf(OpenableColumns.DISPLAY_NAME),
+                null,
+                null,
+                null
+            )?.use { cursor ->
+                if (cursor.moveToFirst()) {
+                    val idx = cursor.getColumnIndex(OpenableColumns.DISPLAY_NAME)
+                    if (idx >= 0) cursor.getString(idx) else null
+                } else {
+                    null
+                }
+            }
+        } catch (_: Exception) {
+            null
+        }
     }
 }
