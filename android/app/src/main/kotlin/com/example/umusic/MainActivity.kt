@@ -55,6 +55,16 @@ class MainActivity : AudioServiceActivity() {
                             deleteAudio(id, result)
                         }
                     }
+                    "deleteAudios" -> {
+                        val ids = call.argument<List<*>>("ids")
+                            ?.mapNotNull { (it as? Number)?.toLong() }
+                            ?.distinct()
+                        if (ids.isNullOrEmpty()) {
+                            result.error("BAD_ARGS", "Faltan los ids", null)
+                        } else {
+                            deleteAudios(ids, result)
+                        }
+                    }
                     "pickM3uFile" -> {
                         pickM3uFile(result)
                     }
@@ -819,15 +829,31 @@ class MainActivity : AudioServiceActivity() {
     }
 
     private fun deleteAudio(id: Long, result: MethodChannel.Result) {
-        val uri = ContentUris.withAppendedId(
-            MediaStore.Audio.Media.EXTERNAL_CONTENT_URI,
-            id
-        )
-        try {
-            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.R) {
-                pendingDelete?.success(false)
-                pendingDelete = result
-                val request = MediaStore.createDeleteRequest(contentResolver, listOf(uri))
+        deleteAudios(listOf(id), result)
+    }
+
+    private fun deleteAudios(ids: List<Long>, result: MethodChannel.Result) {
+        val uniqueIds = ids.distinct()
+        if (uniqueIds.isEmpty()) {
+            result.success(false)
+            return
+        }
+        val uris = uniqueIds.map { id ->
+            ContentUris.withAppendedId(
+                MediaStore.Audio.Media.EXTERNAL_CONTENT_URI,
+                id
+            )
+        }
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.R) {
+            val request = try {
+                MediaStore.createDeleteRequest(contentResolver, uris)
+            } catch (e: Exception) {
+                result.error("DELETE_FAILED", e.message, null)
+                return
+            }
+            pendingDelete?.success(false)
+            pendingDelete = result
+            try {
                 startIntentSenderForResult(
                     request.intentSender,
                     deleteRequestCode,
@@ -836,13 +862,26 @@ class MainActivity : AudioServiceActivity() {
                     0,
                     0
                 )
-            } else {
-                val rows = contentResolver.delete(uri, null, null)
-                result.success(rows > 0)
+            } catch (e: Exception) {
+                pendingDelete = null
+                result.error("DELETE_FAILED", e.message, null)
             }
-        } catch (e: Exception) {
-            pendingDelete = null
-            result.error("DELETE_FAILED", e.message, null)
+        } else {
+            worker.execute {
+                try {
+                    var deletedAny = false
+                    for (uri in uris) {
+                        if (contentResolver.delete(uri, null, null) > 0) {
+                            deletedAny = true
+                        }
+                    }
+                    runOnUiThread { result.success(deletedAny) }
+                } catch (e: Exception) {
+                    runOnUiThread {
+                        result.error("DELETE_FAILED", e.message, null)
+                    }
+                }
+            }
         }
     }
 

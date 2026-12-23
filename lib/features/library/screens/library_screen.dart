@@ -6,6 +6,7 @@ import '../../../core/theme/app_theme.dart';
 import '../../../core/utils/text_utils.dart';
 import '../../../widgets/aero.dart';
 import '../../../widgets/mini_player.dart';
+import '../../../widgets/song_artwork.dart';
 import '../../collections/providers/playlists_provider.dart';
 import '../../collections/screens/playlist_screen.dart';
 import '../../collections/screens/smart_playlist_screen.dart';
@@ -38,6 +39,7 @@ class _LibraryScreenState extends State<LibraryScreen> {
       final lib = context.read<LibraryProvider>();
       final player = context.read<PlayerProvider>();
       await lib.load();
+      ArtworkCache.registerSongs(lib.songs);
       await player.restoreSession(lib.songsFor);
     });
   }
@@ -107,7 +109,10 @@ class _LibraryScreenState extends State<LibraryScreen> {
             const Text('Necesitamos acceso a tu música'),
             const SizedBox(height: 12),
             FilledButton(
-              onPressed: () => lib.load(),
+              onPressed: () async {
+                await lib.load();
+                ArtworkCache.registerSongs(lib.songs);
+              },
               child: const Text('Dar permiso'),
             ),
           ],

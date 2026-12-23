@@ -1,8 +1,11 @@
+import 'dart:collection';
 import 'dart:math' as math;
 import 'dart:ui' as ui;
 import 'package:flutter/foundation.dart';
 import 'package:material_ui/material_ui.dart';
 import 'package:on_audio_query/on_audio_query.dart';
+import 'package:shared_preferences/shared_preferences.dart';
+import '../core/services/artwork_service.dart';
 import '../core/theme/app_theme.dart';
 
 /// Paleta dominante y de acento extraída de la carátula de una canción.
@@ -31,6 +34,14 @@ class ArtworkPaletteCache {
 
   static void invalidate(int id) {
     _cache.remove(id);
+  }
+
+  static void clearMissing() {
+    _cache.removeWhere((_, v) => v == null);
+  }
+
+  static void clearAll() {
+    _cache.clear();
   }
 
   static Future<ArtworkPalette?> forSong(int id) {
@@ -209,37 +220,118 @@ class ArtworkPaletteCache {
 /// Guarda las carátulas en memoria para no pedirlas al sistema en cada scroll.
 /// Las grandes (reproductor) y las pequeñas (listas) van en cachés separadas.
 class ArtworkCache {
+  static const String _prefAutoFetch = 'auto_fetch_artwork';
+  static const int _maxSmall = 400;
+  static const int _maxLarge = 16;
+  static const int _maxConcurrentFetches = 2;
+
   static final OnAudioQuery _query = OnAudioQuery();
   static final Map<String, Uint8List?> _small = {};
   static final Map<String, Uint8List?> _large = {};
   static final Map<String, Future<Uint8List?>> _pending = {};
+  static final Map<int, SongModel> _songsById = {};
+  static final Set<int> _attemptedOnline = {};
+  static final Queue<SongModel> _fetchQueue = Queue<SongModel>();
+
   static final ValueNotifier<int> revision = ValueNotifier<int>(0);
-  static const int _maxSmall = 400;
-  static const int _maxLarge = 16;
+  static final ValueNotifier<bool> autoFetchNotifier =
+      ValueNotifier<bool>(false);
+
+  static bool _prefsLoaded = false;
+  static bool _autoFetch = false;
+  static int _activeFetches = 0;
 
   static Map<String, Uint8List?> _mapFor(int size) =>
       size >= 400 ? _large : _small;
 
   static String _key(int id, int size) => '$id:$size';
 
+  static void _trim(Map<String, Uint8List?> map, int max) {
+    while (map.length > max) {
+      map.remove(map.keys.first);
+    }
+  }
+
   static bool has(int id, int size) =>
       _mapFor(size).containsKey(_key(id, size));
 
   static Uint8List? peek(int id, int size) => _mapFor(size)[_key(id, size)];
 
+  /// Carga la preferencia de búsqueda automática de portadas en línea.
+  static Future<void> ensureLoaded() async {
+    if (_prefsLoaded) return;
+    _prefsLoaded = true;
+    final prefs = await SharedPreferences.getInstance();
+    _autoFetch = prefs.getBool(_prefAutoFetch) ?? false;
+    autoFetchNotifier.value = _autoFetch;
+  }
+
+  static Future<void> setAutoFetch(bool value) async {
+    _prefsLoaded = true;
+    _autoFetch = value;
+    autoFetchNotifier.value = value;
+    final prefs = await SharedPreferences.getInstance();
+    await prefs.setBool(_prefAutoFetch, value);
+    if (value) {
+      _attemptedOnline.clear();
+      clearMissing();
+    } else {
+      _fetchQueue.clear();
+    }
+  }
+
+  /// Registra los metadatos de la biblioteca para buscar portadas sin cambiar
+  /// el constructor de SongArtwork. No llamar dentro de build().
+  static void registerSongs(List<SongModel> songs) {
+    var added = false;
+    for (final s in songs) {
+      if (!_songsById.containsKey(s.id)) {
+        added = true;
+      }
+      _songsById[s.id] = s;
+    }
+    if (added && (_small.isNotEmpty || _large.isNotEmpty)) {
+      clearMissing();
+    }
+  }
+
   /// Olvida las carátulas guardadas de una canción.
   static void invalidate(int id) {
     _small.removeWhere((key, _) => key.startsWith('$id:'));
     _large.removeWhere((key, _) => key.startsWith('$id:'));
+    _attemptedOnline.remove(id);
     ArtworkPaletteCache.invalidate(id);
     revision.value++;
   }
 
   /// Fija la carátula de una canción sin esperar a que Android la actualice.
   static void override(int id, Uint8List bytes) {
+    _small.removeWhere((key, _) => key.startsWith('$id:'));
+    _large.removeWhere((key, _) => key.startsWith('$id:'));
     _small[_key(id, 150)] = bytes;
     _large[_key(id, 800)] = bytes;
+    _trim(_small, _maxSmall);
+    _trim(_large, _maxLarge);
     ArtworkPaletteCache.invalidate(id);
+    revision.value++;
+  }
+
+  /// Reintenta las entradas sin carátula (p. ej. tras un escaneo por lotes).
+  static void clearMissing() {
+    _small.removeWhere((_, v) => v == null || v.isEmpty);
+    _large.removeWhere((_, v) => v == null || v.isEmpty);
+    _attemptedOnline.clear();
+    ArtworkPaletteCache.clearMissing();
+    revision.value++;
+  }
+
+  /// Vacía las cachés en memoria (usado al limpiar la caché de portadas).
+  static void clearAll() {
+    _small.clear();
+    _large.clear();
+    _attemptedOnline.clear();
+    _fetchQueue.clear();
+    ArtworkPaletteCache.clearAll();
     revision.value++;
   }
 
@@ -251,22 +343,72 @@ class ArtworkCache {
     return _pending.putIfAbsent(key, () async {
       Uint8List? bytes;
       try {
-        bytes = await _query.queryArtwork(
+        final raw = await _query.queryArtwork(
           id,
           ArtworkType.AUDIO,
           format: ArtworkFormat.JPEG,
           size: size,
           quality: 80,
         );
+        if (raw != null && raw.isNotEmpty) {
+          bytes = raw;
+        }
       } catch (_) {
         bytes = null;
       }
+
+      if (bytes == null) {
+        await ensureLoaded();
+        final song = _songsById[id];
+        if (song != null) {
+          try {
+            final cachedFile =
+                await ArtworkService.instance.getCachedArtwork(song);
+            if (cachedFile != null) {
+              final fileBytes = await cachedFile.readAsBytes();
+              if (fileBytes.isNotEmpty) {
+                bytes = fileBytes;
+              }
+            }
+          } catch (_) {}
+
+          if (bytes == null && _autoFetch && _attemptedOnline.add(id)) {
+            _fetchQueue.add(song);
+            _pumpFetchQueue();
+          }
+        }
+      }
+
       map[key] = bytes;
       final max = size >= 400 ? _maxLarge : _maxSmall;
-      if (map.length > max) map.remove(map.keys.first);
+      _trim(map, max);
       _pending.remove(key);
       return bytes;
     });
+  }
+
+  static void _pumpFetchQueue() {
+    while (_activeFetches < _maxConcurrentFetches && _fetchQueue.isNotEmpty) {
+      final song = _fetchQueue.removeFirst();
+      _activeFetches++;
+      _runOnlineFetch(song).whenComplete(() {
+        _activeFetches--;
+        _pumpFetchQueue();
+      });
+    }
+  }
+
+  static Future<void> _runOnlineFetch(SongModel song) async {
+    try {
+      if (!_autoFetch) return;
+      final file = await ArtworkService.instance.fetchArtworkIfMissing(song);
+      if (file == null) return;
+      final bytes = await file.readAsBytes();
+      if (bytes.isEmpty) return;
+      override(song.id, bytes);
+    } catch (_) {
+      // Fallo silencioso: se volverá a intentar según el TTL de ArtworkService.
+    }
   }
 }
 

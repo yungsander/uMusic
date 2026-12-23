@@ -1,12 +1,16 @@
 import 'package:material_ui/material_ui.dart';
+import 'package:on_audio_query/on_audio_query.dart';
 import 'package:provider/provider.dart';
+import '../../core/services/artwork_service.dart';
 import '../../core/theme/app_theme.dart';
 import '../../core/theme/theme_controller.dart';
 import '../../widgets/aero.dart';
+import '../../widgets/song_artwork.dart';
 import '../audio/audio_settings_screen.dart';
 import '../library/providers/library_provider.dart';
 import 'about_screen.dart' show AeroScrollBehavior;
 import 'folder_filter_screen.dart';
+import 'screens/duplicates_screen.dart';
 
 class SettingsScreen extends StatelessWidget {
   const SettingsScreen({super.key});
@@ -168,6 +172,51 @@ class SettingsScreen extends StatelessWidget {
                 ],
               ),
             ),
+            const SizedBox(height: 10),
+            GlassTile(
+              onTap: () => Navigator.of(context).push(
+                MaterialPageRoute(
+                  builder: (_) => const DuplicatesScreen(),
+                ),
+              ),
+              child: Row(
+                children: [
+                  Icon(Icons.copy_all_rounded, color: c.primary),
+                  const SizedBox(width: 14),
+                  Expanded(
+                    child: Column(
+                      crossAxisAlignment: CrossAxisAlignment.start,
+                      children: [
+                        Text(
+                          'Canciones repetidas',
+                          style: TextStyle(
+                            fontSize: 15,
+                            fontWeight: FontWeight.w600,
+                            color: c.textPrimary,
+                          ),
+                        ),
+                        const SizedBox(height: 2),
+                        Text(
+                          'Detectar y eliminar archivos duplicados',
+                          style: TextStyle(
+                            fontSize: 12.5,
+                            color: c.textSecondary,
+                          ),
+                        ),
+                      ],
+                    ),
+                  ),
+                  Icon(Icons.chevron_right_rounded, color: c.textSecondary),
+                ],
+              ),
+            ),
+            const SizedBox(height: 20),
+            _sectionLabel(c, 'PORTADAS'),
+            const _AutoArtworkTile(),
+            const SizedBox(height: 10),
+            const _ScanArtworkTile(),
+            const SizedBox(height: 10),
+            const _ClearArtworkCacheTile(),
           ],
         ),
       ),
@@ -316,6 +365,296 @@ class _DynamicColorsTile extends StatelessWidget {
             value: enabled,
             activeThumbColor: c.primary,
             onChanged: theme.setDynamicColors,
+          ),
+        ],
+      ),
+    );
+  }
+}
+
+class _AutoArtworkTile extends StatefulWidget {
+  const _AutoArtworkTile();
+
+  @override
+  State<_AutoArtworkTile> createState() => _AutoArtworkTileState();
+}
+
+class _AutoArtworkTileState extends State<_AutoArtworkTile> {
+  @override
+  void initState() {
+    super.initState();
+    ArtworkCache.ensureLoaded();
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final c = context.aero;
+
+    return ValueListenableBuilder<bool>(
+      valueListenable: ArtworkCache.autoFetchNotifier,
+      builder: (context, enabled, _) {
+        return GlassTile(
+          onTap: () => ArtworkCache.setAutoFetch(!enabled),
+          child: Row(
+            children: [
+              Icon(Icons.cloud_download_outlined, color: c.primary),
+              const SizedBox(width: 14),
+              Expanded(
+                child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: [
+                    Text(
+                      'Buscar portadas automáticamente',
+                      style: TextStyle(
+                        fontSize: 15,
+                        fontWeight: FontWeight.w600,
+                        color: c.textPrimary,
+                      ),
+                    ),
+                    const SizedBox(height: 2),
+                    Text(
+                      enabled
+                          ? 'Activado · Descarga carátulas faltantes desde internet'
+                          : 'Desactivado · Usa solo portadas locales y en caché',
+                      style: TextStyle(
+                        fontSize: 12.5,
+                        color: c.textSecondary,
+                      ),
+                    ),
+                  ],
+                ),
+              ),
+              Switch(
+                value: enabled,
+                activeThumbColor: c.primary,
+                onChanged: ArtworkCache.setAutoFetch,
+              ),
+            ],
+          ),
+        );
+      },
+    );
+  }
+}
+
+class _ScanArtworkTile extends StatefulWidget {
+  const _ScanArtworkTile();
+
+  @override
+  State<_ScanArtworkTile> createState() => _ScanArtworkTileState();
+}
+
+class _ScanArtworkTileState extends State<_ScanArtworkTile> {
+  bool _scanning = false;
+  bool _cancelled = false;
+  int _done = 0;
+  int _total = 0;
+  int _found = 0;
+
+  @override
+  void dispose() {
+    _cancelled = true;
+    super.dispose();
+  }
+
+  Future<void> _startScan() async {
+    if (_scanning) return;
+    final lib = context.read<LibraryProvider>();
+    final messenger = ScaffoldMessenger.of(context);
+    final songs = lib.songs;
+
+    if (songs.isEmpty) {
+      messenger
+        ..hideCurrentSnackBar()
+        ..showSnackBar(
+          const SnackBar(
+            content: Text('No hay canciones en la biblioteca'),
+            behavior: SnackBarBehavior.floating,
+          ),
+        );
+      return;
+    }
+
+    ArtworkCache.registerSongs(songs);
+    setState(() {
+      _scanning = true;
+      _cancelled = false;
+      _done = 0;
+      _total = songs.length;
+      _found = 0;
+    });
+
+    final found = await ArtworkService.instance.fetchMissingBatch(
+      songs,
+      audioQuery: OnAudioQuery(),
+      isCancelled: () => _cancelled,
+      onProgress: (p) {
+        if (!mounted) return;
+        setState(() {
+          _done = p.done;
+          _total = p.total;
+          _found = p.found;
+        });
+      },
+    );
+
+    ArtworkCache.clearMissing();
+    if (!mounted) return;
+
+    final wasCancelled = _cancelled;
+    setState(() => _scanning = false);
+
+    final msg = wasCancelled
+        ? 'Búsqueda cancelada ($found portadas descargadas)'
+        : found == 0
+            ? 'No se encontraron nuevas portadas'
+            : 'Se descargaron $found ${found == 1 ? 'portada' : 'portadas'}';
+
+    messenger
+      ..hideCurrentSnackBar()
+      ..showSnackBar(
+        SnackBar(
+          content: Text(msg),
+          behavior: SnackBarBehavior.floating,
+        ),
+      );
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final c = context.aero;
+
+    return GlassTile(
+      onTap: _scanning ? null : _startScan,
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          Row(
+            children: [
+              Icon(Icons.image_search_rounded, color: c.primary),
+              const SizedBox(width: 14),
+              Expanded(
+                child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: [
+                    Text(
+                      'Buscar portadas faltantes',
+                      style: TextStyle(
+                        fontSize: 15,
+                        fontWeight: FontWeight.w600,
+                        color: c.textPrimary,
+                      ),
+                    ),
+                    const SizedBox(height: 2),
+                    Text(
+                      _scanning
+                          ? 'Revisando $_done de $_total · $_found encontradas'
+                          : 'Analiza la biblioteca y descarga las carátulas que falten',
+                      style: TextStyle(
+                        fontSize: 12.5,
+                        color: c.textSecondary,
+                      ),
+                    ),
+                  ],
+                ),
+              ),
+              if (_scanning)
+                TextButton(
+                  onPressed: () => setState(() => _cancelled = true),
+                  child: const Text('Cancelar'),
+                )
+              else
+                Icon(Icons.chevron_right_rounded, color: c.textSecondary),
+            ],
+          ),
+          if (_scanning) ...[
+            const SizedBox(height: 10),
+            ClipRRect(
+              borderRadius: BorderRadius.circular(99),
+              child: LinearProgressIndicator(
+                value: _total == 0 ? null : _done / _total,
+                minHeight: 4,
+              ),
+            ),
+          ],
+        ],
+      ),
+    );
+  }
+}
+
+class _ClearArtworkCacheTile extends StatelessWidget {
+  const _ClearArtworkCacheTile();
+
+  Future<void> _confirmClear(BuildContext context) async {
+    final messenger = ScaffoldMessenger.of(context);
+    final ok = await showDialog<bool>(
+      context: context,
+      builder: (ctx) => AlertDialog(
+        title: const Text('Limpiar caché de portadas'),
+        content: const Text(
+          'Se borrarán las carátulas descargadas en caché. '
+          'Las portadas incrustadas en tus archivos no se modifican.',
+        ),
+        actions: [
+          TextButton(
+            onPressed: () => Navigator.of(ctx).pop(false),
+            child: const Text('Cancelar'),
+          ),
+          FilledButton(
+            onPressed: () => Navigator.of(ctx).pop(true),
+            child: const Text('Limpiar'),
+          ),
+        ],
+      ),
+    );
+    if (ok != true) return;
+
+    await ArtworkService.instance.clearCache();
+    ArtworkCache.clearAll();
+
+    messenger
+      ..hideCurrentSnackBar()
+      ..showSnackBar(
+        const SnackBar(
+          content: Text('Caché de portadas eliminada'),
+          behavior: SnackBarBehavior.floating,
+        ),
+      );
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final c = context.aero;
+
+    return GlassTile(
+      onTap: () => _confirmClear(context),
+      child: Row(
+        children: [
+          Icon(Icons.cleaning_services_outlined, color: c.primary),
+          const SizedBox(width: 14),
+          Expanded(
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                Text(
+                  'Limpiar caché de portadas',
+                  style: TextStyle(
+                    fontSize: 15,
+                    fontWeight: FontWeight.w600,
+                    color: c.textPrimary,
+                  ),
+                ),
+                const SizedBox(height: 2),
+                Text(
+                  'Elimina imágenes descargadas para liberar espacio',
+                  style: TextStyle(
+                    fontSize: 12.5,
+                    color: c.textSecondary,
+                  ),
+                ),
+              ],
+            ),
           ),
         ],
       ),
