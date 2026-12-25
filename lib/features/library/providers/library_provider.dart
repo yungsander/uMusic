@@ -4,6 +4,7 @@ import 'package:flutter/services.dart';
 import 'package:on_audio_query/on_audio_query.dart';
 import 'package:permission_handler/permission_handler.dart';
 import 'package:shared_preferences/shared_preferences.dart';
+import '../../../core/services/windows_library.dart';
 import '../../../core/utils/text_utils.dart';
 import '../models/song_sort.dart';
 
@@ -248,21 +249,24 @@ class LibraryProvider extends ChangeNotifier {
     notifyListeners();
 
     try {
-      final granted = await _requestPermission();
-      if (!granted) {
-        permissionDenied = true;
-        return;
+      if (!Platform.isWindows) {
+        final granted = await _requestPermission();
+        if (!granted) {
+          permissionDenied = true;
+          return;
+        }
+        await _requestNotificationPermission();
       }
-
-      await _requestNotificationPermission();
       await _loadFilterPrefs();
 
-      _allSongs = await _query.querySongs(
-        sortType: SongSortType.TITLE,
-        orderType: OrderType.ASC_OR_SMALLER,
-        uriType: UriType.EXTERNAL,
-        ignoreCase: true,
-      );
+      _allSongs = Platform.isWindows
+          ? await WindowsLibrary.scan()
+          : await _query.querySongs(
+              sortType: SongSortType.TITLE,
+              orderType: OrderType.ASC_OR_SMALLER,
+              uriType: UriType.EXTERNAL,
+              ignoreCase: true,
+            );
 
       _rebuildLibrary();
     } catch (e) {

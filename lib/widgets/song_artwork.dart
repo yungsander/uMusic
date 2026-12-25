@@ -1,4 +1,5 @@
 import 'dart:collection';
+import 'dart:io';
 import 'dart:math' as math;
 import 'dart:ui' as ui;
 import 'package:flutter/foundation.dart';
@@ -6,6 +7,7 @@ import 'package:material_ui/material_ui.dart';
 import 'package:on_audio_query/on_audio_query.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 import '../core/services/artwork_service.dart';
+import '../core/services/windows_library.dart';
 import '../core/theme/app_theme.dart';
 
 /// Paleta dominante y de acento extraída de la carátula de una canción.
@@ -343,13 +345,18 @@ class ArtworkCache {
     return _pending.putIfAbsent(key, () async {
       Uint8List? bytes;
       try {
-        final raw = await _query.queryArtwork(
-          id,
-          ArtworkType.AUDIO,
-          format: ArtworkFormat.JPEG,
-          size: size,
-          quality: 80,
-        );
+        final path = _songsById[id]?.data;
+        final raw = Platform.isWindows
+            ? (path == null
+                ? null
+                : await WindowsLibrary.embeddedArtwork(path))
+            : await _query.queryArtwork(
+                id,
+                ArtworkType.AUDIO,
+                format: ArtworkFormat.JPEG,
+                size: size,
+                quality: 80,
+              );
         if (raw != null && raw.isNotEmpty) {
           bytes = raw;
         }

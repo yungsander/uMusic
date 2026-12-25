@@ -1,3 +1,5 @@
+import 'dart:io';
+import 'package:just_audio_media_kit/just_audio_media_kit.dart';
 import 'package:audio_service/audio_service.dart';
 import 'package:material_ui/material_ui.dart';
 import 'package:provider/provider.dart';
@@ -14,6 +16,7 @@ import 'widgets/theme_reveal_host.dart';
 
 Future<void> main() async {
   WidgetsFlutterBinding.ensureInitialized();
+  if (Platform.isWindows) JustAudioMediaKit.ensureInitialized();
 
   final themeController = ThemeController();
   await themeController.load();
